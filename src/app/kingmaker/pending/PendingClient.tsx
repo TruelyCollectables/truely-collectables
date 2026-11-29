@@ -2788,7 +2788,7 @@ export default function KingmakerPendingPage({
 
         <nav className="mt-5 flex flex-wrap gap-2" aria-label="Inventory lifecycle folders">
           {([
-            ["pending", "LIST", folderCounts.pending],
+            ["pending", "Resale Pending", folderCounts.pending],
             ["list_temp", "LIST TEMP", folderCounts.list_temp],
             ["website", "Website Only", folderCounts.website],
             ["ebay", "eBay Only", folderCounts.ebay],
