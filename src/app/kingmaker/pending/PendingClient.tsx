@@ -2847,6 +2847,31 @@ export default function KingmakerPendingPage({
           </button>
         </nav>
 
+        <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="Pending review visibility">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedIds(new Set());
+              setEditingId(null);
+              setFolder("pending");
+              const nextUrl = new URL(window.location.href);
+              nextUrl.searchParams.set("queue", "verification");
+              nextUrl.searchParams.set("folder", "pending");
+              nextUrl.searchParams.delete("focus");
+              router.replace(`${nextUrl.pathname}${nextUrl.search}`);
+              setQueue("verification");
+            }}
+            aria-pressed={queue === "verification" && folder === "pending"}
+            className={`rounded-xl border-2 px-4 py-2.5 text-sm font-black ${
+              queue === "verification" && folder === "pending"
+                ? "border-amber-900 bg-amber-700 text-white"
+                : "border-amber-700 bg-amber-50 text-amber-950 hover:border-amber-900"
+            }`}
+          >
+            Pending Review · {countsLoaded ? (queueCounts.verification ?? 0) : "—"}
+          </button>
+        </div>
+
         <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="Sport category filter">
           <span className="text-xs font-black uppercase tracking-wider text-neutral-600">Sport Filter:</span>
           {SPORT_FILTERS.map((sport) => (
