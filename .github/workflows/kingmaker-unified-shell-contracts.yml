@@ -55,4 +55,5 @@ jobs:
         run: npm run build
 
 # Manual certification trigger marker: fixed runtime declarations are included in the gate.
-\n# Re-run after locked OpenNext dependency update.\n
+
+# Re-run after locked OpenNext dependency update.
