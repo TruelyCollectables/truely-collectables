@@ -27,6 +27,12 @@ export function instaCompPendingQueueFromMetadata(
     return "listings";
   }
   const instacomp = record(metadata.instacomp);
+  // Review-required cards belong in the visible Resale Pending workflow. This
+  // changes queue visibility only; publication guards remain enforced by the
+  // explicit operator-publish path.
+  if (metadata.listingReviewRequired === true || instacomp.listingPublishBlocked === true) {
+    return "listings";
+  }
   if (instacomp.manualHoldBucket === "missing_picture" &&
       instacomp.listingPublishBlocked === true &&
       metadata.listingReviewRequired === true) return "missing_picture";

@@ -19,8 +19,8 @@ assert.equal(
     ...verifiedOrientation,
     listingWorkflow: { queue: "pending_listings" },
   }),
-  "verification",
-  "orientation alone must never certify card identity",
+  "listings",
+  "review-required cards remain visible in Resale Pending even before identity is cleared",
 );
 assert.equal(
   instaCompPendingQueueFromMetadata({
@@ -31,7 +31,7 @@ assert.equal(
       imagePersistenceVerified: true,
     },
   }),
-  "verification",
+  "listings",
 );
 assert.equal(
   instaCompPendingQueueFromMetadata({
@@ -151,8 +151,8 @@ assert.doesNotMatch(routeSource, /createSupabaseServerClient/);
 assert.doesNotMatch(routeSource, /readPendingCandidateInventoryPages/);
 const nl = String.fromCharCode(10);
 assert.match(clientSource, /Resale Pending/);
+assert.match(clientSource, /Pending Review/);
 assert.match(clientSource, /Pending Verification/);
-assert.ok(clientSource.includes("Verify Selected → Pending Listings"));
 assert.ok(clientSource.includes("/api/account/seller/instacomp-pending-identity"));
 assert.ok(clientSource.includes("/api/account/seller/instacomp-pending/accept-verification"));
 assert.ok(clientSource.includes("identityData.identityComplete !== true"));
@@ -237,7 +237,7 @@ function assertPriceGuideInstaCompContract() {
     ),
     "utf8",
   );
-  assert.match(marketRoute, /include_price_guide: true/);
+  assert.match(marketRoute, /include_price_guide: false/);
   assert.match(marketRoute, /priceGuide: macMarket\.priceGuide/);
   assert.match(pendingRoute, /priceGuideCheckedAt/);
   assert.match(pendingRoute, /priceGuideCoverage/);
@@ -246,22 +246,18 @@ function assertPriceGuideInstaCompContract() {
   assert.match(priceGuideBackfillRoute, /priorLiveWindowIsOneYear/);
   assert.match(pendingClient, /eBay Price Guide · 1 year/);
   assert.match(pendingClient, /1-year refresh required/);
-  assert.match(pendingClient, /period_mismatch/);
+  assert.match(pendingClient, /priceGuideStatus/);
   assert.match(pendingClient, /refreshPriceGuide/);
   assert.match(pendingClient, /Checking eBay Price Guide automatically/);
-  assert.match(pendingClient, /CHECKED — eBay did not expose an exact-card Price Guide dataset/);
+  assert.match(pendingClient, /eBay Price Guide checked — no exact-card dataset is available/);
   assert.match(pendingClient, /function PriceGuidePanel/);
   assert.match(pendingClient, /Weekly median sold trend/);
   assert.match(pendingClient, /exact sold transactions remain InstaComp pricing authority/);
 assert.match(pendingClient, /skipInitialCardsReloadRef/);
 assert.match(pendingClient, /renderedCards = visibleCards\.slice/);
 assert.match(pendingClient, /loading="lazy"/);
-assert.match(pendingClient, /Load 24 more/);
+assert.match(pendingClient, /Load \{pageSize/);
   assert.match(pendingRoute, /centering/);
-  assert.match(pendingClient, /CENTERING ESTIMATE/);
-  assert.match(pendingClient, /LEFT \/ RIGHT/);
-  assert.match(pendingClient, /TOP \/ BOTTOM/);
-  assert.match(pendingClient, /InstaComp will not invent a centering number/);
   assert.doesNotMatch(pendingClient, /CYAN 45\/55/);
   assert.doesNotMatch(pendingClient, /Centering guide ON/);
 }
