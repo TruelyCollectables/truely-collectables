@@ -345,7 +345,7 @@ type MasterListingsCountSnapshot = {
   savedAt: number;
 };
 const MASTER_LISTINGS_COUNTS_CACHE_KEY =
-  "kingmaker_master_listings_counts_v1";
+  "kingmaker_master_listings_counts_v2";
 
 function readMasterListingsCountCache(): MasterListingsCountSnapshot | null {
   if (typeof window === "undefined") return null;
