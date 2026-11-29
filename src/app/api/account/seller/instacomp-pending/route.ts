@@ -1054,8 +1054,11 @@ export async function GET(request: Request) {
       investment: commercialFolderCount("investment"),
       list_temp: commercialFolderCount("list_temp"),
     };
-    const folderCounts = computedFolderCounts;
-    const rows = requestedFocus
+    const folderCounts =
+      compactKingmaker && macProjection?.folderCounts
+        ? { ...computedFolderCounts, ...macProjection.folderCounts }
+        : computedFolderCounts;
+    const rows = compactKingmaker ? inventoryRows.filter((row: any) => row.status !== "archived" && row.status !== "sold") : requestedFocus
       ? scopedInstaCompRows.filter((row: any) => String(row.id) === requestedFocus)
       : scopedInstaCompRows.filter((row: any) => {
           const rowQueue = instaCompPendingQueueFromMetadata(row.metadata);
