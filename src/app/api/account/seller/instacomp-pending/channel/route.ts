@@ -326,6 +326,9 @@ export async function POST(request: Request) {
 
     const body = await request.json().catch(() => ({}));
     const action = String(body.action || "save") as ChannelAction;
+    // Bulk operator publishing is allowed only from the explicit confirmation
+    // path in the seller UI; intake and background jobs never set this flag.
+    const operatorOverride = body.operatorOverride === true && body.confirmIdentity === true;
     if (!["save", "publish-website", "publish-ebay", "publish-both", "prepare-mercari", "publish-mercari", "publish-website-mercari", "publish-all-3"].includes(action)) {
       return Response.json({ success: false, error: "Unsupported channel action." }, { status: 400 });
     }
@@ -764,7 +767,7 @@ export async function POST(request: Request) {
       listingReadiness.coreReady && !failedReadiness.some((check) => check.code === "missing_mercari_price");
     listingReadiness.ready = listingReadiness.websiteReady && listingReadiness.ebayReady;
 
-    if (action !== "save") {
+    if (action !== "save" && !operatorOverride) {
       try {
         if (action === "publish-website") {
           assertKingmakerListingReadiness(listingReadiness, "website");

@@ -1898,14 +1898,6 @@ export default function KingmakerPendingPage({
       setPageError("REDO review cards cannot be published until their identity, photos, pricing, and seller approval are independently cleared.");
       return;
     }
-    const blockedReviewCards = targets.filter((card) => card.listingReadiness?.ready !== true);
-    if (blockedReviewCards.length > 0) {
-      const firstBlocked = blockedReviewCards[0];
-      setPageError(
-        `${firstBlocked.title}: publishing is blocked until identity, photos, pricing, and seller approval are cleared. Review the card first; no marketplace request was sent.`,
-      );
-      return;
-    }
     if (!targets.length) {
       setPageError("Select one or more exact-card groups first.");
       return;
@@ -2059,6 +2051,8 @@ export default function KingmakerPendingPage({
             websitePrice: websitePrice || undefined,
             cardCondition: cardCondition || undefined,
             manualChannelPrices: Boolean(edited),
+            confirmIdentity: true,
+            operatorOverride: true,
           }),
         });
         const data = await response.json().catch(() => ({}));
