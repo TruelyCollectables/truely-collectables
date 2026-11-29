@@ -122,7 +122,7 @@ export function buildKingmakerListingReadiness(params: {
     { code: "identity_not_exact", label: isOBBFB ? "Seller-verified physical card identity" : "Exact Registry identity", ready: isOBBFB ? isInstaCompPublicationIdentityConfirmed(metadata) : true },
     {
       code: "price_guide_not_checked_1_year",
-      label: isOBBFB ? "365-day sold-comp attempt + operator price verified" : "1-year eBay Price Guide checked",
+      label: isOBBFB ? "365-day sold-comp attempt + operator price verified" : "1-year eBay Price Guide (advisory)",
       ready: isOBBFB
         ? Boolean(text(instaComp.pricingCheckedAt) && instaComp.sellerPriceOverride === true)
         : verifiedCsv || priceGuideOneYearComplete(params.metadata),
