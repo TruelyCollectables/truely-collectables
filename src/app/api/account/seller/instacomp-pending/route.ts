@@ -1054,24 +1054,7 @@ export async function GET(request: Request) {
       investment: commercialFolderCount("investment"),
       list_temp: commercialFolderCount("list_temp"),
     };
-    const folderCounts =
-      compactKingmaker && macProjection?.folderCounts
-        ? {
-            pending: Number(macProjection.folderCounts.pending || 0),
-            need_pricing: Number(macProjection.folderCounts.need_pricing || 0),
-            website: Number(macProjection.folderCounts.website || 0),
-            ebay: Number(macProjection.folderCounts.ebay || 0),
-            mercari: Number(macProjection.folderCounts.mercari || 0),
-            both: Number(macProjection.folderCounts.both || 0),
-            website_mercari: Number(
-              macProjection.folderCounts.website_mercari || 0,
-            ),
-            ebay_mercari: Number(macProjection.folderCounts.ebay_mercari || 0),
-            all3: Number(macProjection.folderCounts.all3 || 0),
-            investment: Number(macProjection.folderCounts.investment || 0),
-            list_temp: Number(macProjection.folderCounts.list_temp || 0),
-          }
-        : computedFolderCounts;
+    const folderCounts = computedFolderCounts;
     const rows = requestedFocus
       ? scopedInstaCompRows.filter((row: any) => String(row.id) === requestedFocus)
       : scopedInstaCompRows.filter((row: any) => {
