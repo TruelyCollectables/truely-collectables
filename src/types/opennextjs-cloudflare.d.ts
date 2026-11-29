@@ -1,0 +1,1 @@
+declare module \"@opennextjs/cloudflare\" {\n  type CloudflareContext = { env: Record<string, unknown>; ctx?: ExecutionContext; cf?: Record<string, unknown> };\n  export function getCloudflareContext(): CloudflareContext;\n}\n
