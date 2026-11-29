@@ -53,3 +53,4 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: placeholder-service-role-key
           NEXT_PUBLIC_SITE_URL: https://example.com
         run: npm run build
+\n# Manual certification trigger marker: fixed runtime declarations are included in the gate.\n
