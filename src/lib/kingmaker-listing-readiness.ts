@@ -125,7 +125,9 @@ export function buildKingmakerListingReadiness(params: {
       label: isOBBFB ? "365-day sold-comp attempt + operator price verified" : "1-year eBay Price Guide (advisory)",
       ready: isOBBFB
         ? Boolean(text(instaComp.pricingCheckedAt) && instaComp.sellerPriceOverride === true)
-        : verifiedCsv || priceGuideOneYearComplete(params.metadata),
+        : verifiedCsv ||
+          instaComp.sellerPriceOverride === true ||
+          priceGuideOneYearComplete(params.metadata),
     },
     { code: "missing_front_image", label: "Front photo", ready: Boolean(frontImage) },
     { code: "missing_back_image", label: "Back photo", ready: Boolean(backImage) },
