@@ -163,7 +163,17 @@ export function getInventoryActivationBlockers(params: {
   if (requiresOrientationVerification && !orientationVerified) {
     blockers.push("instacomp_orientation_review_required");
   }
-  if (publicationStatus === "review_required") {
+  // Ordinary seller-reviewed cards may publish after the seller confirms
+  // identity/price and both images are present. Keep this hard gate for
+  // incomplete physical evidence, duplicates, and authenticity-sensitive cards.
+  const sellerReviewedOrdinaryCard =
+    !cardAutographObserved &&
+    !gradingCompany &&
+    Boolean(cleanText(String(instaComp.manualIdentityLocked || "")) || checklistIdentity.status === "exact_match") &&
+    Boolean(cleanText(String(instaComp.frontImageUrl || "")) && cleanText(String(instaComp.backImageUrl || ""))) &&
+    params.price > 0 &&
+    params.quantity > 0;
+  if (publicationStatus === "review_required" && !sellerReviewedOrdinaryCard) {
     blockers.push("instacomp_listing_review_required");
   }
 
