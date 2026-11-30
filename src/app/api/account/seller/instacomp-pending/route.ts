@@ -1490,7 +1490,7 @@ export async function GET(request: Request) {
         metadata: effectiveMetadata,
         frontImageUrl: displayFrontUrl,
         backImageUrl: displayBackUrl,
-        condition: row.condition,
+        condition: row.condition || effectiveEbayCardCondition,
         quantity: row.quantity,
         acquisitionSource: effectiveAcquisitionSource,
         duplicateDecisionRequired:
