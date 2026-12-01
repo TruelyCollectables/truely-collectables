@@ -1,6 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canonicalLegacyProductIdForEbayItemId } from "./ebay-merged-listing-groups";
-import { postInstaCompMacAccounting } from "./instacomp-mac-accounting-client";
 import { getStoreSettings } from "./store-settings";
 
 const TRADING_API_VERSION = "1409";
@@ -18,6 +17,8 @@ export type EbayOrderSaleSyncResult = {
   recorded: number;
   alreadyRecorded: number;
   unmatched: number;
+  recordedItems: EbaySaleTransaction[];
+  matchedItems: EbaySaleTransaction[];
   unmatchedItems: Array<{
     itemId: string;
     orderLineItemId: string;
@@ -29,6 +30,8 @@ export type EbayOrderSaleSyncResult = {
   }>;
   failed: number;
   errors: Array<{ reference: string; error: string }>;
+  callbackSuppressed: boolean;
+  syncAuthority: "mac_authoritative_pull";
 };
 
 type EbaySaleTransaction = {
@@ -289,6 +292,7 @@ export async function syncRecentEbayOrderSales(params: {
   supabase: SupabaseClient;
   storeId: string;
   lookbackDays?: number;
+  skipMacCallback?: boolean;
 }): Promise<EbayOrderSaleSyncResult> {
   const startedAt = new Date().toISOString();
   const settings = await getStoreSettings(params.supabase, params.storeId);
@@ -321,9 +325,13 @@ export async function syncRecentEbayOrderSales(params: {
     recorded: 0,
     alreadyRecorded: 0,
     unmatched: 0,
+    recordedItems: [],
+    matchedItems: [],
     unmatchedItems: [],
     failed: 0,
     errors: [],
+    callbackSuppressed: true,
+    syncAuthority: "mac_authoritative_pull",
   };
 
   let totalPages = 1;
@@ -351,6 +359,7 @@ export async function syncRecentEbayOrderSales(params: {
         if (existingError) throw existingError;
         if (existing?.id) {
           result.alreadyRecorded += 1;
+          result.matchedItems.push({ ...sale });
           continue;
         }
 
@@ -400,6 +409,7 @@ export async function syncRecentEbayOrderSales(params: {
         );
         if (applyError) throw applyError;
         result.recorded += 1;
+        result.recordedItems.push({ ...sale });
       } catch (error) {
         result.failed += 1;
         result.errors.push({
@@ -410,18 +420,10 @@ export async function syncRecentEbayOrderSales(params: {
     }
   }
 
-  if (result.recorded > 0 || result.transactionsRead > 0) {
-    try {
-      await postInstaCompMacAccounting(
-        "/v1/kingmaker/accounting/cross-marketplace-sync",
-        { lookback_days: lookbackDays, deactivate_mercari: true },
-        120_000,
-      );
-    } catch {
-      // Best-effort Mac SQLite & Mercari delist propagation.
-    }
-  }
-
+  // Recursive website -> Mac callbacks are permanently disabled.
+  // The Mac-local scheduled cross-marketplace engine is the sole pull-based
+  // reconciliation authority and performs live eBay GetItem stock verification.
+  result.callbackSuppressed = true;
   result.completedAt = new Date().toISOString();
   return result;
 }

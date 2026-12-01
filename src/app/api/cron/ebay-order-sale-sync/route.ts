@@ -39,6 +39,7 @@ export async function GET(request: Request) {
       supabase: createSupabaseServerClient({ admin: true }),
       storeId: getActiveStoreId(),
       lookbackDays: safeLookbackDays(request),
+      skipMacCallback: true,
     });
     return Response.json(
       {
