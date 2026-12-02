@@ -126,22 +126,45 @@ export function formatDirectTitle(identity: DirectCardIdentity): string {
   }
   return enforcePrintRunOnlySerialInTitle(text).slice(0, 79).trim();
 }
+export const TC_LISTING_DISCLAIMER =
+  "The photo of the card is the exact card you will get. Front and back photos are provided — please inspect all photos carefully for condition. Raw cards are not professionally graded.";
+
+export const TC_LISTING_SHIPPING_MESSAGE =
+  "Shipped fast and protected by Truely Collectables! Every card ships securely in a penny sleeve and toploader so it arrives in the exact condition it left our hands. Buy with confidence from Truely Collectables — collectors serving collectors.";
+
 export function buildDirectDescription(identity: DirectCardIdentity, isTcCoa = false): string {
-  const rows = [
-    `Trading card: ${[identity.year, identity.brandSet, identity.player].filter(Boolean).join(" ")}.`,
-    identity.cardNumber ? `Card number: #${identity.cardNumber}.` : null,
-    identity.subset ? `Insert/subset: ${identity.subset}.` : null,
-    identity.parallel && !/^base(?: set)?$/i.test(identity.parallel) ? `Parallel: ${identity.parallel}.` : null,
-    identity.serialNumber ? `Exact serial stamp: ${identity.serialNumber} (print run ${printRun(identity.serialNumber)}).` : null,
-    identity.isRookie ? "Rookie card (RC)." : null,
-    identity.isAutograph ? `Autograph: ${identity.autographEvidence}.` : null,
-    identity.isRelic ? `Memorabilia/relic: ${identity.relicEvidence}.` : null,
-    identity.inscription ? `Handwritten inscription: ${identity.inscription}.` : null,
-    isTcCoa ? "Truely Collectables Certificate of Authenticity (COA) included." : null,
-    identity.notes ? `Visual inspection notes: ${identity.notes}` : null,
-    "Original front and back photographs retained. Seller must verify details, condition and pricing before publication.",
-  ];
-  return rows.filter(Boolean).join("\n");
+  const title = formatDirectTitle(identity);
+  const features = [
+    identity.isRookie ? "Rookie Card (RC)" : null,
+    identity.isAutograph ? "Autograph" : null,
+    identity.isRelic ? "Memorabilia / Relic" : null,
+  ].filter(Boolean);
+  const details = [
+    identity.player ? `- Player: ${identity.player}` : null,
+    identity.year || identity.brandSet
+      ? `- Year / Set: ${[identity.year, identity.brandSet].filter(Boolean).join(" ")}`
+      : null,
+    identity.cardNumber ? `- Card #: #${identity.cardNumber}` : null,
+    identity.subset ? `- Insert / Subset: ${identity.subset}` : null,
+    identity.parallel && !/^base(?: set)?$/i.test(identity.parallel)
+      ? `- Parallel / Variation: ${identity.parallel}`
+      : null,
+    identity.serialNumber
+      ? `- Serial Numbered: ${identity.serialNumber} (${printRun(identity.serialNumber)})`
+      : null,
+    features.length ? `- Features: ${features.join(" · ")}` : null,
+    identity.inscription ? `- Inscription: ${identity.inscription}` : null,
+    isTcCoa ? "- COA: Truely Collectables Certificate of Authenticity (COA) included" : null,
+  ].filter(Boolean);
+
+  return [
+    title,
+    "",
+    ...(details.length ? ["Card Details:", ...details, ""] : []),
+    TC_LISTING_DISCLAIMER,
+    "",
+    TC_LISTING_SHIPPING_MESSAGE,
+  ].join("\n");
 }
 export function identitySufficient(identity: DirectCardIdentity): boolean {
   return Boolean(identity.year && identity.player && identity.brandSet && identity.cardNumber && identity.confidence >= 0.7);

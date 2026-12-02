@@ -474,14 +474,18 @@ export function createDualMarketplaceListingDraft(
     line("Condition", graded ? "Professionally Graded" : cardCondition || null),
   ].filter((value): value is string => Boolean(value));
 
+  const disclaimerText =
+    "The photo of the card is the exact card you will get. Front and back photos are provided — please inspect all photos carefully for condition. Raw cards are not professionally graded.";
+  const shippingHypeText =
+    "Shipped fast and protected by Truely Collectables! Every card ships securely in a penny sleeve and toploader so it arrives in the exact condition it left our hands. Buy with confidence from Truely Collectables — collectors serving collectors.";
+
   const websiteDescription = [
     websiteTitle,
     "",
-    "Add this exact card to your collection. The listing images show the card you will receive; front and back are included when available.",
+    ...(details.length ? ["Card Details:", ...details.map((d) => `- ${d}`), ""] : []),
+    disclaimerText,
     "",
-    ...details,
-    "",
-    "Please review every image for centering, corners, edges, surface, autograph, relic, serial numbering, and slab condition before purchasing. Raw-card condition must be reviewed by the operator and is not a professional grade.",
+    shippingHypeText,
   ].join("\n");
 
   const ebayDetailRows = details
@@ -496,10 +500,9 @@ export function createDualMarketplaceListingDraft(
   const ebayDescription = [
     `<div>`,
     `<h2>${htmlEscape(ebayTitle)}</h2>`,
-    `<p>You are purchasing the exact card shown in the listing photos. Front and back images are included whenever available.</p>`,
     ebayDetailRows ? `<ul>${ebayDetailRows}</ul>` : "",
-    `<p>Please inspect all photos for condition details. Raw-card condition is an operator-reviewed estimate and is not a professional grade. Graded-card information should be verified against the certification number when supplied.</p>`,
-    `<p>Cards are packed carefully for shipment by Truely Collectables.</p>`,
+    `<p>${htmlEscape(disclaimerText)}</p>`,
+    `<p><strong>${htmlEscape(shippingHypeText)}</strong></p>`,
     `</div>`,
   ].join("");
 
