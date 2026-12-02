@@ -17,6 +17,7 @@ import { assertSafeEbayListingContent } from "../../../../../../lib/ebay-listing
 import { effectiveInstaCompPricingGroupKey } from "../../../../../../lib/instacomp-pricing-group";
 import { isInstaCompPublicationIdentityConfirmed } from "../../../../../../lib/instacomp-publication-identity";
 import { isOBBFBMetadata, obbfbPublicationBlockers } from "../../../../../../lib/obbfb-publication-guard";
+import { enforcePrintRunOnlySerialInTitle } from "../../../../../../lib/obbfb-intake-rules";
 import {
   classifyWebsiteProductIdentity,
   isSellableWebsiteProduct,
@@ -666,7 +667,9 @@ export async function POST(request: Request) {
     }
 
     const verifiedCsvLocked = record(metadata.verifiedCsv).authority === "seller_verified_csv_v1";
-    const websiteTitle = verifiedCsvLocked ? String(keeper.title) : text(body.websiteTitle, 200) || text(storedWebsite.title, 200) || generated.websiteTitle;
+    const websiteTitle = enforcePrintRunOnlySerialInTitle(
+      verifiedCsvLocked ? String(keeper.title) : text(body.websiteTitle, 200) || text(storedWebsite.title, 200) || generated.websiteTitle,
+    );
     // Seller-approved description saved in Kingmaker must take precedence over
     // stale per-channel/generated drafts when the publish action runs later.
     const savedMasterDescription = text(keeper.description, 100_000);
@@ -675,7 +678,9 @@ export async function POST(request: Request) {
       savedMasterDescription ||
       text(storedWebsite.description, 100_000) ||
       generated.websiteDescription;
-    const ebayTitle = text(body.ebayTitle, 80) || text(storedEbay.title, 80) || generated.ebayTitle;
+    const ebayTitle = enforcePrintRunOnlySerialInTitle(
+      text(body.ebayTitle, 80) || text(storedEbay.title, 80) || generated.ebayTitle,
+    ).slice(0, 80).trim();
     const ebayDescription =
       text(body.ebayDescription, 100_000) ||
       // A seller-customized eBay description overrides the shared Kingmaker
@@ -993,7 +998,9 @@ export async function POST(request: Request) {
               mode: "publish",
               item: {
                 inventoryItemId: keeperId,
-                title: String(requested.title || keeper.title || websiteTitle || ebayTitle || generated.websiteTitle || "Trading Card"),
+                title: enforcePrintRunOnlySerialInTitle(
+                  String(requested.title || keeper.title || websiteTitle || ebayTitle || generated.websiteTitle || "Trading Card"),
+                ).slice(0, 80).trim(),
                 description: plainDescription || `Exact card shown in photos. ${String(keeper.title || "Trading card")}.`,
                 price: mercariPrice,
                 year: normalizeCardManufacturedYear(keeper.title) || normalizeCardManufacturedYear(generated.identity.year),

@@ -381,7 +381,7 @@ function writeMasterListingsCountCache(
   }
 }
 
-type ChannelAction = "publish-website" | "publish-ebay" | "publish-mercari" | "publish-website-mercari" | "publish-all-3";
+type ChannelAction = "publish-website" | "publish-ebay" | "publish-both" | "publish-mercari" | "publish-website-mercari" | "publish-all-3";
 type MergeEbayStrategy = "keep_one" | "increase_existing";
 
 function queueFromLocation(): PendingQueue | null {
@@ -1960,7 +1960,7 @@ export default function KingmakerPendingPage({
       setPageError("Select one or more exact-card groups first.");
       return;
     }
-    if (action === "publish-website" || action === "publish-website-mercari" || action === "publish-all-3") {
+    if (action === "publish-website" || action === "publish-both" || action === "publish-website-mercari" || action === "publish-all-3") {
       const badWebsiteLinks = targets.filter((card) => {
         const current = card.websiteInventory;
         const linkedMismatch = Boolean(
@@ -2009,8 +2009,8 @@ export default function KingmakerPendingPage({
     // Preflight every selected card before the first network publish call.
     // This prevents a later missing-price/readiness failure from leaving an
     // earlier card partially published.
-    const requiresWebsite = action === "publish-website" || action === "publish-website-mercari" || action === "publish-all-3";
-    const requiresEbay = action === "publish-ebay" || action === "publish-all-3";
+    const requiresWebsite = action === "publish-website" || action === "publish-both" || action === "publish-website-mercari" || action === "publish-all-3";
+    const requiresEbay = action === "publish-ebay" || action === "publish-both" || action === "publish-all-3";
     const requiresMercari = action === "publish-mercari" || action === "publish-website-mercari" || action === "publish-all-3";
     const missingChannelPricing = targets.filter((card) => {
       const channel = card.instaComp.channelPricing;
@@ -2077,19 +2077,37 @@ export default function KingmakerPendingPage({
       return;
     }
 
+    if (action === "publish-all-3") {
+      if (!options.suppressConfirmation && !window.confirm(
+        `List ${targets.length} exact-card group${targets.length === 1 ? "" : "s"} to ALL 3 channels: Website + eBay first, then Mercari? Each channel will use its own price shown on screen.`,
+      )) return;
+      await publishChannels(targets, "publish-both", {
+        suppressUi: true,
+        suppressConfirmation: true,
+      });
+      await publishChannels(targets, "publish-mercari", {
+        suppressUi: true,
+        suppressConfirmation: true,
+      });
+      setSelectedIds(new Set());
+      setNotice(`Finished publishing ${targets.length} group${targets.length === 1 ? "" : "s"} across Website + eBay + Mercari.`);
+      await load(queue || queueFromLocation() || "listings", folderFromLocation());
+      return;
+    }
+
     const label =
       action === "publish-website"
         ? "website"
         : action === "publish-ebay"
           ? "eBay"
-          : action === "publish-mercari"
-            ? "Mercari"
-            : "Website + eBay + Mercari";
+          : action === "publish-both"
+            ? "Website + eBay"
+            : action === "publish-mercari"
+              ? "Mercari"
+              : "Website + eBay + Mercari";
     const confirmation = action === "publish-mercari"
       ? `List ${targets.length} exact-card group${targets.length === 1 ? "" : "s"} LIVE on the Mercari account logged into Chrome on the Mac? eBay will not be touched. Smart Pricing stays OFF and buyer free shipping stays OFF.`
-      : action === "publish-all-3"
-        ? `List ${targets.length} exact-card group${targets.length === 1 ? "" : "s"} to ALL 3 channels: Website, eBay, and Mercari? Each channel will use its own price shown on screen.`
-        : `List ${targets.length} exact-card group${targets.length === 1 ? "" : "s"} to ${label}? Group quantities and the channel prices shown on screen will be used.`;
+      : `List ${targets.length} exact-card group${targets.length === 1 ? "" : "s"} to ${label}? Group quantities and the channel prices shown on screen will be used.`;
     if (!options.suppressConfirmation && !window.confirm(confirmation)) return;
 
     setBusyId(targets.length === 1 ? targets[0].inventoryItemId : "bulk");
@@ -2142,9 +2160,11 @@ export default function KingmakerPendingPage({
             ? websitePublished
             : action === "publish-ebay"
               ? ebayPublished
-              : action === "publish-mercari"
-                ? mercariPublished
-                : websitePublished && ebayPublished && mercariPublished;
+              : action === "publish-both"
+                ? websitePublished && ebayPublished
+                : action === "publish-mercari"
+                  ? mercariPublished
+                  : websitePublished && ebayPublished && mercariPublished;
         if (!response.ok || data.success !== true || !requestedChannelsPublished) {
           const partialChannels = [
             websitePublished ? "website LIVE" : null,
@@ -2170,9 +2190,11 @@ export default function KingmakerPendingPage({
           ? `Website ${websiteCompleted}/${targets.length}`
           : action === "publish-ebay"
             ? `eBay ${ebayCompleted}/${targets.length}`
-            : action === "publish-mercari"
-              ? `Mercari ${mercariCompleted}/${targets.length} LIVE`
-              : `Website ${websiteCompleted}/${targets.length} · eBay ${ebayCompleted}/${targets.length} · Mercari ${mercariCompleted}/${targets.length}`;
+            : action === "publish-both"
+              ? `Website ${websiteCompleted}/${targets.length} · eBay ${ebayCompleted}/${targets.length}`
+              : action === "publish-mercari"
+                ? `Mercari ${mercariCompleted}/${targets.length} LIVE`
+                : `Website ${websiteCompleted}/${targets.length} · eBay ${ebayCompleted}/${targets.length} · Mercari ${mercariCompleted}/${targets.length}`;
       const failureSummary = failures.length ? ` ${failures[0]}` : "";
       if (!options.suppressUi) {
         setNotice(`Publish result: ${completed}/${targets.length} exact-card group${targets.length === 1 ? "" : "s"} fully completed · ${channelSummary}.${failureSummary}`);
@@ -3286,6 +3308,14 @@ export default function KingmakerPendingPage({
                   className="rounded-lg bg-fuchsia-700 px-3 py-2 text-sm font-black text-white disabled:opacity-40"
                 >
                   List Selected → Mercari
+                </button>
+                <button
+                  type="button"
+                  disabled={!selectedIds.size || Boolean(busyId)}
+                  onClick={() => void publishChannels(cards.filter((card) => selectedIds.has(card.inventoryItemId)), "publish-both")}
+                  className="rounded-lg bg-indigo-700 px-3 py-2 text-sm font-black text-white disabled:opacity-40"
+                >
+                  List Selected → Website + eBay
                 </button>
                 <button
                   type="button"

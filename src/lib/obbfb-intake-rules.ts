@@ -47,11 +47,17 @@ export const printRun = (serial: unknown): string | null => {
   if (denomOnly && Number(denomOnly[1]) > 0) return `/${Number(denomOnly[1])}`;
   return null;
 };
-/** Hardcoded title rule: serial numbers in titles must ONLY show "/<printRun>" (e.g. "23/55" -> "/55"). */
+/** Hardcoded title rule: serial numbers in titles must ONLY show "/<printRun>" (e.g. "23/55" or "#344/349" -> "/55", "/349"). */
 export function enforcePrintRunOnlySerialInTitle(title: string): string {
+  const seenRuns = new Set<string>();
   return title
-    .replace(/\b\d{1,5}\s*\/\s*0*(\d{1,6})\b/g, "/$1")
+    .replace(/#?\b\d{1,5}\s*\/\s*0*(\d{1,6})\b/g, "/$1")
     .replace(/(^|\s)\/\s*0+(\d{1,6})\b/g, "$1/$2")
+    .replace(/(^|\s)\/(\d{1,6})\b/g, (match, prefix, run) => {
+      if (seenRuns.has(run)) return "";
+      seenRuns.add(run);
+      return `${prefix}/${run}`;
+    })
     .replace(/\s+/g, " ")
     .trim();
 }
