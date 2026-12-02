@@ -134,7 +134,7 @@ async function run() {
         case "find_image_pair":
           return Response.json({ ok: true, items: [] });
         case "create":
-          assert.equal(body.items[0].price, clearance || noSold ? 0 : 12.99);
+          assert.equal(body.items[0].price, clearance || noSold || partial ? 0 : 12.99);
           if (noSold) {
             assert.equal(body.items[0].metadata.listingWorkflow.publishAllowed, false);
             assert.deepEqual(body.items[0].metadata.instacomp.soldCompEvidence, []);
@@ -183,7 +183,7 @@ async function run() {
   try {
     const front = new File([new Uint8Array([255, 216, 255, 1])], "front.jpg", { type: "image/jpeg" });
     const back = new File([new Uint8Array([255, 216, 255, 2])], "back.jpg", { type: "image/jpeg" });
-    assert.equal((await identifyOBBFBVision(front, back)).model, "gemini-3.8-flash");
+    assert.equal((await identifyOBBFBVision(front, back)).model, "gemini-3.1-flash-lite");
     assert.equal(parseOBBFBVisionJson(JSON.stringify({
       ...identity, year: "2024", printedReleaseYear: "2026", copyrightYear: "2026",
     })).year, null);
@@ -285,8 +285,14 @@ async function run() {
         { method: "POST", headers: { cookie }, body: form }));
     };
     partial = true;
-    assert.equal((await (await scanPair()).json()).code, "OBBFB_NOT_SAVED");
-    assert.equal(created, 0);
+    const partialRes = await (await scanPair()).json();
+    assert.equal(partialRes.success, true);
+    assert.equal(partialRes.stage, "review_required");
+    assert.equal(partialRes.identityComplete, false);
+    assert.ok(partialRes.inventoryItemId);
+    assert.equal(created, 1);
+    lockableDraft = null;
+    created = 0;
     partial = false;
     noSold = true;
     const unpriced = await (await scanPair()).json();
