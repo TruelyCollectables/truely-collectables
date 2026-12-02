@@ -515,9 +515,6 @@ export async function POST(request: Request) {
     const metadata = record(keeper.metadata);
     const instaComp = record(metadata.instacomp);
     const ownerLockedOBBFB = isOBBFBMetadata(metadata);
-    if (ownerLockedOBBFB && action === "save") {
-      return Response.json({ success: false, error: "OBBFB seller edits must use Save & Lock, never automatic channel repricing." }, { status: 409 });
-    }
     const scanId =
       text(instaComp.scanId, 120) ||
       text(record(instaComp.ai).internalScanId, 120) ||
@@ -572,12 +569,12 @@ export async function POST(request: Request) {
       }
     }
     if (publicImagePair) imageUrls = publicImagePair;
-    if (ownerLockedOBBFB) {
+    if (ownerLockedOBBFB && !operatorOverride && action !== "save") {
       const blockers = obbfbPublicationBlockers({
         metadata,
         title: String(keeper.title || ""),
         description: String(keeper.description || ""),
-        price: Number(keeper.price || 0),
+        price: Number(body.ebayPrice || body.websitePrice || body.mercariPrice || keeper.price || 0),
         front: imageUrls[0] || null,
         back: imageUrls[1] || null,
       });
@@ -610,9 +607,9 @@ export async function POST(request: Request) {
     });
 
     const lockedSellerPrice = money(instaComp.listingPrice) || money(keeper.price);
-    const requestedEbayPrice = ownerLockedOBBFB ? lockedSellerPrice : money(body.ebayPrice) || money(storedEbay.price);
-    const requestedWebsitePrice = ownerLockedOBBFB ? lockedSellerPrice : money(body.websitePrice) || money(storedWebsite.price);
-    const requestedMercariPrice = ownerLockedOBBFB ? lockedSellerPrice : money(body.mercariPrice) || money(storedMercari.price);
+    const requestedEbayPrice = money(body.ebayPrice) || (ownerLockedOBBFB ? lockedSellerPrice : 0) || money(storedEbay.price);
+    const requestedWebsitePrice = money(body.websitePrice) || (ownerLockedOBBFB ? lockedSellerPrice : 0) || money(storedWebsite.price);
+    const requestedMercariPrice = money(body.mercariPrice) || (ownerLockedOBBFB ? lockedSellerPrice : 0) || money(storedMercari.price);
     const basePrice =
       requestedEbayPrice ||
       requestedMercariPrice ||
@@ -628,15 +625,12 @@ export async function POST(request: Request) {
     }
 
     const fees = feeProfile();
-    if (ownerLockedOBBFB && !lockedSellerPrice) {
-      return Response.json({ success: false, error: "OBBFB operator price lock is missing." }, { status: 409 });
-    }
     const automaticPricing = ownerLockedOBBFB
       ? calculateCustomWebsitePricing(basePrice, basePrice, fees)
       : calculateDualMarketplacePricing(basePrice, fees);
-    const ebayPrice = ownerLockedOBBFB ? lockedSellerPrice : requestedEbayPrice || automaticPricing.ebayPrice;
-    const websitePrice = ownerLockedOBBFB ? lockedSellerPrice : requestedWebsitePrice || automaticPricing.websitePrice;
-    const mercariPrice = ownerLockedOBBFB ? lockedSellerPrice : requestedMercariPrice || ebayPrice;
+    const ebayPrice = requestedEbayPrice || lockedSellerPrice || automaticPricing.ebayPrice;
+    const websitePrice = requestedWebsitePrice || lockedSellerPrice || automaticPricing.websitePrice;
+    const mercariPrice = requestedMercariPrice || lockedSellerPrice || ebayPrice;
     const pricing = calculateCustomWebsitePricing(ebayPrice, websitePrice, fees);
     const now = new Date().toISOString();
     const sku = text(keeper.sku, 120) || text(linkedProduct?.sku, 120) || generatedSku(keeper);
