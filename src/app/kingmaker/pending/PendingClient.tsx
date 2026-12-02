@@ -3344,10 +3344,13 @@ export default function KingmakerPendingPage({
             const websitePriceInput = channelEdit?.website ?? (Number(channelPricing?.websitePrice || 0) > 0 ? String(channelPricing?.websitePrice) : "");
             const ebayPriceInput = channelEdit?.ebay ?? (Number(channelPricing?.ebayPrice || 0) > 0 ? String(channelPricing?.ebayPrice) : "");
             const mercariPriceInput = channelEdit?.mercari ?? (Number(channelPricing?.mercariPrice || 0) > 0 ? String(channelPricing?.mercariPrice) : ebayPriceInput);
-            const ebayCardCondition = channelConditionEdits[card.inventoryItemId] ?? channelPricing?.ebayCardCondition ?? card.condition ?? "Near Mint or Better";
+            const rawEbayCardCondition = channelConditionEdits[card.inventoryItemId] ?? channelPricing?.ebayCardCondition ?? card.condition ?? "Near Mint or Better";
             const ebayCardConditionOptions = channelPricing?.ebayCategoryId === "183454"
               ? ["Near Mint or Better", "Lightly Played (Excellent)", "Moderately Played (Very Good)", "Heavily Played (Poor)"]
               : ["Near Mint or Better", "Excellent", "Very Good", "Poor"];
+            const ebayCardCondition = ebayCardConditionOptions.includes(rawEbayCardCondition)
+              ? rawEbayCardCondition
+              : "Near Mint or Better";
             const publishWebsitePrice = Number(websitePriceInput || 0);
             const publishEbayPrice = Number(ebayPriceInput || 0);
             const publishMercariPrice = Number(mercariPriceInput || 0);
@@ -3982,10 +3985,37 @@ export default function KingmakerPendingPage({
                         eBay Condition
                         <select
                           value={ebayCardCondition}
-                          onChange={(event) => setChannelConditionEdits((current) => ({
-                            ...current,
-                            [card.inventoryItemId]: event.target.value,
-                          }))}
+                          onChange={(event) => {
+                            const nextCondition = event.target.value;
+                            setChannelConditionEdits((current) => ({
+                              ...current,
+                              [card.inventoryItemId]: nextCondition,
+                            }));
+                            if (!nextCondition) return;
+                            const memberIds = card.commercialGroup?.memberInventoryItemIds?.length
+                              ? card.commercialGroup.memberInventoryItemIds
+                              : [card.inventoryItemId];
+                            void (async () => {
+                              try {
+                                const session = await getFreshAccountSession(5 * 60, false);
+                                if (!session?.access_token) return;
+                                await fetch("/api/account/seller/inventory/instacomp-bulk-edit", {
+                                  method: "POST",
+                                  headers: {
+                                    "Content-Type": "application/json",
+                                    Authorization: `Bearer ${session.access_token}`,
+                                  },
+                                  body: JSON.stringify({
+                                    inventoryItemIds: memberIds,
+                                    condition: nextCondition,
+                                    ebayCardCondition: nextCondition.replace(/\s*\([^)]*\)$/, "").replace("Lightly Played", "Excellent").replace("Moderately Played", "Very Good").replace("Heavily Played", "Poor"),
+                                  }),
+                                });
+                              } catch {
+                                // Keep local state if background save fails.
+                              }
+                            })();
+                          }}
                           className="mt-1.5 w-full rounded-lg border border-neutral-300 bg-white p-1.5 text-xs font-black text-neutral-950 outline-none"
                         >
                           <option value="">Choose condition…</option>
