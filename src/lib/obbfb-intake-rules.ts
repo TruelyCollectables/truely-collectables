@@ -41,8 +41,20 @@ export const serialFull = (v: unknown): string | null => {
 };
 export const printRun = (serial: unknown): string | null => {
   const full = serialFull(serial);
-  return full ? `/${Number(full.split("/")[1])}` : null;
+  if (full) return `/${Number(full.split("/")[1])}`;
+  const raw = clean(serial, 30);
+  const denomOnly = raw?.match(/^\/\s*0*(\d{1,6})$/);
+  if (denomOnly && Number(denomOnly[1]) > 0) return `/${Number(denomOnly[1])}`;
+  return null;
 };
+/** Hardcoded title rule: serial numbers in titles must ONLY show "/<printRun>" (e.g. "23/55" -> "/55"). */
+export function enforcePrintRunOnlySerialInTitle(title: string): string {
+  return title
+    .replace(/\b\d{1,5}\s*\/\s*0*(\d{1,6})\b/g, "/$1")
+    .replace(/(^|\s)\/\s*0+(\d{1,6})\b/g, "$1/$2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 export function normalizeDirectIdentity(value: Record<string, unknown>): DirectCardIdentity {
   const autographEvidence = clean(value.autographEvidence, 240);
   const relicEvidence = clean(value.relicEvidence, 240);
@@ -112,7 +124,7 @@ export function formatDirectTitle(identity: DirectCardIdentity): string {
     text = remaining > 8 ? `${prefix.slice(0, remaining).trimEnd()} ${tail}` : `${tail.slice(0, 79 - suffix.length - 1).trimEnd()} ${suffix}`;
     text = dedupeAdjacentWords(text);
   }
-  return text.slice(0, 79).trim();
+  return enforcePrintRunOnlySerialInTitle(text).slice(0, 79).trim();
 }
 export function buildDirectDescription(identity: DirectCardIdentity, isTcCoa = false): string {
   const rows = [

@@ -2045,6 +2045,27 @@ export async function GET(request: Request) {
             },
           }));
 
+    // Always put newest scanned/received cards at the top of Resale Pending.
+    if (folder === "pending") {
+      const toEpoch = (value: unknown) => {
+        if (typeof value !== "string" || !value.trim()) return 0;
+        const ms = Date.parse(value);
+        return Number.isFinite(ms) ? ms : 0;
+      };
+      commercialItems.sort((a, b) => {
+        const aTime =
+          toEpoch(a.inventoryLifecycle?.receivedAt) ||
+          toEpoch(a.createdAt) ||
+          toEpoch(a.updatedAt);
+        const bTime =
+          toEpoch(b.inventoryLifecycle?.receivedAt) ||
+          toEpoch(b.createdAt) ||
+          toEpoch(b.updatedAt);
+        if (bTime !== aTime) return bTime - aTime;
+        return toEpoch(b.updatedAt) - toEpoch(a.updatedAt);
+      });
+    }
+
     return Response.json(
       {
         items: commercialItems,
