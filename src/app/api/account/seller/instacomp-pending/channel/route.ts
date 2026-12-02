@@ -487,7 +487,7 @@ export async function POST(request: Request) {
         { status: 409 },
       );
     }
-    if (!isInstaCompPublicationIdentityConfirmed(keeper.metadata)) {
+    if (action !== "save" && !operatorOverride && !isInstaCompPublicationIdentityConfirmed(keeper.metadata)) {
       return Response.json(
         {
           success: false,
@@ -801,6 +801,14 @@ export async function POST(request: Request) {
 
     const nextMetadata: UnknownRecord = {
       ...metadata,
+      ...(operatorOverride ? {
+        seller_review: {
+          ...record(metadata.seller_review),
+          identity_confirmed: true,
+          confirmed_at: now,
+          confirmed_by: text(account.email, 200) || account.id,
+        },
+      } : {}),
       instacomp: {
         ...instaComp,
         ...(publicImagePair ? {
@@ -808,6 +816,10 @@ export async function POST(request: Request) {
           backImageUrl: publicImagePair[1],
           hasBackImage: true,
           imagePersistenceVerified: true,
+        } : {}),
+        ...(operatorOverride ? {
+          humanVerified: true,
+          manualIdentityLocked: true,
         } : {}),
         pricingGroupKey: groupKey || effectiveInstaCompPricingGroupKey(metadata),
         commercialQuantity: totalQuantity,
