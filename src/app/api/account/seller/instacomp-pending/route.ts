@@ -2046,6 +2046,8 @@ export async function GET(request: Request) {
           }));
 
     // Always put newest scanned/received cards at the top of Resale Pending.
+    // NEVER sort or tie-break by updatedAt so rotating, editing, or recomping
+    // a card NEVER causes it to jump out of place.
     if (folder === "pending") {
       const toEpoch = (value: unknown) => {
         if (typeof value !== "string" || !value.trim()) return 0;
@@ -2055,14 +2057,12 @@ export async function GET(request: Request) {
       commercialItems.sort((a, b) => {
         const aTime =
           toEpoch(a.inventoryLifecycle?.receivedAt) ||
-          toEpoch(a.createdAt) ||
-          toEpoch(a.updatedAt);
+          toEpoch(a.createdAt);
         const bTime =
           toEpoch(b.inventoryLifecycle?.receivedAt) ||
-          toEpoch(b.createdAt) ||
-          toEpoch(b.updatedAt);
+          toEpoch(b.createdAt);
         if (bTime !== aTime) return bTime - aTime;
-        return toEpoch(b.updatedAt) - toEpoch(a.updatedAt);
+        return String(a.inventoryItemId || "").localeCompare(String(b.inventoryItemId || ""));
       });
     }
 

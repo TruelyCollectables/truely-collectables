@@ -366,14 +366,30 @@ export async function POST(request: NextRequest) {
     active.sort((a, b) => a.price - b.price);
     const pricingActive = active.filter((row) => pricingEligible(row, "active"));
     const pricingAnalysis = calculateInstaCompSweetSpot({ sold: pricingSold, active: pricingActive });
-    const suggestedPrice = pricingSold.length > 0 ? pricingAnalysis.suggestedPrice : 0;
+    const lowestActivePrice = (pricingActive.length ? pricingActive : active)
+      .map((row) => Number(row.price || 0))
+      .find((price) => Number.isFinite(price) && price > 0) || 0;
+    const competitionSuggestedPrice =
+      lowestActivePrice > 0
+        ? Math.max(1.99, Math.floor(Math.max(1.99, lowestActivePrice * 0.95)) + 0.99)
+        : 0;
+    const suggestedPrice =
+      pricingSold.length > 0
+        ? pricingAnalysis.suggestedPrice
+        : competitionSuggestedPrice;
     const checkedAt = new Date().toISOString();
-    const pricingStatus = suggestedPrice > 0
-      ? "suggested_from_reliable_sold_comps"
-      : "seller_price_required";
-    const pricingReason = suggestedPrice > 0
-      ? pricingAnalysis.explanation
-      : "No pricing-eligible exact eBay sold comp was available. Active listings are guidance only; seller pricing is required.";
+    const pricingStatus =
+      pricingSold.length > 0 && suggestedPrice > 0
+        ? "suggested_from_reliable_sold_comps"
+        : competitionSuggestedPrice > 0
+          ? "suggested_from_active_competition"
+          : "seller_price_required";
+    const pricingReason =
+      pricingSold.length > 0 && suggestedPrice > 0
+        ? pricingAnalysis.explanation
+        : competitionSuggestedPrice > 0
+          ? `No exact sold comps available; suggested $${competitionSuggestedPrice.toFixed(2)} (under lowest exact active eBay competitor $${lowestActivePrice.toFixed(2)} across ${active.length} live listing${active.length === 1 ? "" : "s"}).`
+          : "No exact eBay sold or active competition comps were available; seller pricing is required.";
 
     const nextMetadata = {
       ...metadata,
