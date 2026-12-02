@@ -846,6 +846,30 @@ export default function KingmakerPendingPage({
   const [mergeEbayStrategy, setMergeEbayStrategy] =
     useState<MergeEbayStrategy>("increase_existing");
   const [channelPriceEdits, setChannelPriceEdits] = useState<Record<string, { website: string; ebay: string; mercari: string }>>({});
+  const priceEditsHydratedRef = useRef(false);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("kingmaker_pending_price_edits_v1");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          setChannelPriceEdits((prev) => ({ ...parsed, ...prev }));
+        }
+      }
+    } catch {
+      // Ignore storage read errors.
+    } finally {
+      priceEditsHydratedRef.current = true;
+    }
+  }, []);
+  useEffect(() => {
+    if (!priceEditsHydratedRef.current) return;
+    try {
+      window.localStorage.setItem("kingmaker_pending_price_edits_v1", JSON.stringify(channelPriceEdits));
+    } catch {
+      // Ignore storage write errors.
+    }
+  }, [channelPriceEdits]);
   const [channelConditionEdits, setChannelConditionEdits] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -1581,10 +1605,11 @@ export default function KingmakerPendingPage({
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || data.success !== true) throw new Error(data.error || data.errors?.join("; ") || "Could not save channel prices.");
-      setChannelPriceEdits((state) => ({
-        ...state,
-        [card.inventoryItemId]: { website: String(data.websitePrice || websitePrice), ebay: String(data.ebayPrice || ebayPrice), mercari: String(data.mercariPrice || mercariPrice) },
-      }));
+      setChannelPriceEdits((state) => {
+        const next = { ...state };
+        delete next[card.inventoryItemId];
+        return next;
+      });
       setChannelConditionEdits((state) => ({
         ...state,
         [card.inventoryItemId]: String(data.cardCondition || cardCondition || ""),
@@ -2108,6 +2133,12 @@ export default function KingmakerPendingPage({
           );
         } else {
           completed += 1;
+          setChannelPriceEdits((prev) => {
+            if (!(card.inventoryItemId in prev)) return prev;
+            const next = { ...prev };
+            delete next[card.inventoryItemId];
+            return next;
+          });
         }
       }
       const channelSummary =
