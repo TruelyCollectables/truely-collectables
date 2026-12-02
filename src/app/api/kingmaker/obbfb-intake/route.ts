@@ -163,24 +163,31 @@ export async function POST(request: NextRequest) {
     const backImageUrl = kingmakerScanImageUrl(archived.scan_id, "back");
     const blockers = identity ? finalPublicationBlockers(identity, title, description, frontImageUrl, backImageUrl) : ["visual_identity_review_required"];
 
-    if (!savedIdentity && identityComplete && identity && !blockers.length) {
-      await macRecoveryScans("remember", account.id, archived.scan_id, title, { identity, model });
+    if (!savedIdentity && identity) {
+      await macRecoveryScans("remember", account.id, archived.scan_id, title, { identity, model }).catch(() => {});
     }
-    if (identifyOnly && identityComplete && !blockers.length) {
-      return respond({ success: true, stage: "identified", photosArchived: true, scanId: archived.scan_id, title, identityComplete: true, ai: identity, model });
+    if (identifyOnly) {
+      return respond({
+        success: true,
+        stage: "identified",
+        photosArchived: true,
+        scanId: archived.scan_id,
+        title,
+        identityComplete,
+        ai: identity,
+        model,
+      });
     }
 
-    if (!identityComplete || !identity || blockers.length) {
-      if (identity) await macRecoveryScans("remember", account.id, archived.scan_id, title).catch(() => {});
-      return respond({
-        success: false, stage: "review_required", code: "OBBFB_NOT_SAVED",
-        photosArchived: true, scanId: archived.scan_id, ai: identity, identityComplete,
-        title: identity ? title : undefined, normalizedImages: { frontImageUrl, backImageUrl },
-        error: "Photos archived. Card identity needs verification before inventory can be saved.",
-      }, 202);
+    let market: Awaited<ReturnType<typeof researchOBBFBComps>> | null = null;
+    if (identity && identity.player && (identity.brandSet || identity.cardNumber)) {
+      try {
+        market = await researchOBBFBComps(identity, title);
+      } catch {
+        market = null;
+      }
     }
-    const market = await researchOBBFBComps(identity, title);
-    const pricingBlocked = market.status !== "comped";
+    const pricingBlocked = !market || market.status !== "comped";
     let matching: Record<string, unknown> | null = null;
     if (identityComplete && identity) {
       try {
@@ -218,7 +225,11 @@ export async function POST(request: NextRequest) {
         pricingCheckedAt: new Date().toISOString(),
         visualFailure: visionError,
         listingPublishBlocked: true, publicationStatus: "pending_operator_review",
-        publishReadinessBlockers: ["operator_review_required", ...(pricingBlocked ? ["seller_price_required"] : [])],
+        publishReadinessBlockers: [
+          "operator_review_required",
+          ...blockers,
+          ...(pricingBlocked ? ["seller_price_required"] : []),
+        ],
         possibleDuplicatePhysicalPhotoId: matching?.inventoryItemId || matching?.id || null,
       },
       obbfbSellerAccountId: account.id,
