@@ -849,6 +849,11 @@ export default function KingmakerPendingPage({
   const [channelConditionEdits, setChannelConditionEdits] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [recompProgress, setRecompProgress] = useState<{
+    done: number;
+    total: number;
+    currentTitle: string;
+  } | null>(null);
   const [pageError, setPageError] = useState("");
   const [notice, setNotice] = useState("");
   const [purchaseMatches, setPurchaseMatches] = useState<Record<string, PurchaseMatchState>>({});
@@ -2572,40 +2577,67 @@ export default function KingmakerPendingPage({
     });
   }
 
-  async function runBulkRecompAndRefresh() {
-    const targets = saleScope === "selected" && selectedIds.size > 0
-      ? visibleCards.filter((card) => selectedIds.has(card.inventoryItemId))
-      : visibleCards;
+  async function runBulkRecompAndRefresh(mode: "selected" | "all" = "all") {
+    const targets =
+      mode === "selected"
+        ? cards.filter((card) => selectedIds.has(card.inventoryItemId))
+        : saleScope === "selected" && selectedIds.size > 0
+          ? visibleCards.filter((card) => selectedIds.has(card.inventoryItemId))
+          : visibleCards;
     const pairTargets = targets.filter((card) => hasValidPair(card));
     if (!pairTargets.length) {
-      setPageError("No cards with stored front + back images in the current scope to recomp.");
+      setPageError(
+        mode === "selected"
+          ? "Select at least one card with stored front + back images to recomp."
+          : "No cards with stored front + back images in the current scope to recomp.",
+      );
       return;
     }
     setBusyId("recomp-engine");
+    setRecompProgress({
+      done: 0,
+      total: pairTargets.length,
+      currentTitle: pairTargets[0]?.title || "",
+    });
     setPageError("");
     setNotice(`Recomping ${pairTargets.length} card${pairTargets.length === 1 ? "" : "s"} against live 365-day market data…`);
     try {
       const session = await getFreshAccountSession(5 * 60, false);
       if (!session?.access_token) throw new Error("Seller login is required.");
+      let completed = 0;
       let priced = 0;
       let noMarket = 0;
       const failures: string[] = [];
       await runWithConcurrency(pairTargets, MARKET_PRICE_CONCURRENCY, async (card) => {
-        const response = await fetch("/api/account/seller/inventory/instacomp-fast-market", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${session.access_token}`,
-          },
-          body: JSON.stringify({ inventoryItemId: card.inventoryItemId }),
+        setRecompProgress({
+          done: completed,
+          total: pairTargets.length,
+          currentTitle: card.title,
         });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || data.success !== true) {
-          failures.push(`${card.title}: ${data.error || "failed"}`);
-          return;
+        try {
+          const response = await fetch("/api/account/seller/inventory/instacomp-fast-market", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${session.access_token}`,
+            },
+            body: JSON.stringify({ inventoryItemId: card.inventoryItemId }),
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || data.success !== true) {
+            failures.push(`${card.title}: ${data.error || "failed"}`);
+            return;
+          }
+          if (Number(data.suggestedPrice || 0) > 0) priced += 1;
+          else noMarket += 1;
+        } finally {
+          completed += 1;
+          setRecompProgress({
+            done: completed,
+            total: pairTargets.length,
+            currentTitle: card.title,
+          });
         }
-        if (Number(data.suggestedPrice || 0) > 0) priced += 1;
-        else noMarket += 1;
       });
       setNotice(`Recomp complete: ${priced} priced from live comps, ${noMarket} held for manual pricing${failures.length ? `, ${failures.length} failed` : ""}.`);
       if (failures.length) setPageError(failures.slice(0, 3).join(" · "));
@@ -2614,6 +2646,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setRecompProgress(null);
     }
   }
 
@@ -3002,15 +3035,46 @@ export default function KingmakerPendingPage({
                     Showing {visibleCards.length} of {cards.length} cards ({sportFilter}). Run live market recomping or apply a % sale/markup across Website, eBay, and/or Mercari.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  disabled={Boolean(busyId) || visibleCards.length === 0}
-                  onClick={() => void runBulkRecompAndRefresh()}
-                  className="rounded-xl bg-indigo-800 px-4 py-2.5 text-sm font-black text-white disabled:opacity-40"
-                >
-                  {busyId === "recomp-engine" ? "Recomping…" : "Recomp & Refresh Market"}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={Boolean(busyId) || selectedIds.size === 0}
+                    onClick={() => void runBulkRecompAndRefresh("selected")}
+                    className="rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-black text-white disabled:opacity-40"
+                  >
+                    {busyId === "recomp-engine" && recompProgress
+                      ? `Recomping ${recompProgress.done}/${recompProgress.total} (${Math.round((recompProgress.done / Math.max(1, recompProgress.total)) * 100)}%)…`
+                      : `Recomp Selected (${selectedIds.size})`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(busyId) || visibleCards.length === 0}
+                    onClick={() => void runBulkRecompAndRefresh("all")}
+                    className="rounded-xl bg-indigo-800 px-4 py-2.5 text-sm font-black text-white disabled:opacity-40"
+                  >
+                    {busyId === "recomp-engine" ? "Recomping…" : `Recomp All (${visibleCards.length})`}
+                  </button>
+                </div>
               </div>
+              {recompProgress ? (() => {
+                const pct = Math.min(100, Math.round((recompProgress.done / Math.max(1, recompProgress.total)) * 100));
+                return (
+                  <div className="mt-3 rounded-xl border border-indigo-200 bg-white p-3">
+                    <div className="flex items-center justify-between text-xs font-black text-indigo-950">
+                      <span className="truncate pr-3">
+                        Recomping {recompProgress.done} / {recompProgress.total} ({pct}%) — {recompProgress.currentTitle}
+                      </span>
+                      <span>{pct}%</span>
+                    </div>
+                    <div className="mt-2 h-3 w-full overflow-hidden rounded-full bg-indigo-100">
+                      <div
+                        className="h-full rounded-full bg-indigo-700 transition-all duration-300"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })() : null}
               <div className="mt-3 flex flex-wrap items-center gap-4 border-t border-indigo-200 pt-3">
                 <div className="flex items-center gap-2 text-sm font-black text-indigo-950">
                   <span>Scope:</span>
