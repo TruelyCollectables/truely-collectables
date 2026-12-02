@@ -93,6 +93,7 @@ type PendingCard = {
   sport?: string | null;
   condition?: string | null;
   sku: string | null;
+  createdAt?: string | null;
   price?: number | null;
   quantity?: number;
   commercialGroup?: {
@@ -916,6 +917,7 @@ export default function KingmakerPendingPage({
   const [queue, setQueue] = useState<PendingQueue>(initialQueue === "list" || initialQueue === "verification" || initialQueue === "redo_pending_resale" ? initialQueue : "listings");
   const [folder, setFolder] = useState<ListingFolder>(initialFolder);
   const [sportFilter, setSportFilter] = useState<SportFilter>("All Sports");
+  const [sortMode, setSortMode] = useState<"scanned_desc" | "scanned_asc" | "price_desc" | "price_asc">("scanned_desc");
   const [saleChannels, setSaleChannels] = useState<Set<"website" | "ebay" | "mercari">>(() => defaultChannelsForFolder(initialFolder));
   const [saleScope, setSaleScope] = useState<"filtered" | "selected">("filtered");
   const [saleRound99, setSaleRound99] = useState(true);
@@ -2599,8 +2601,51 @@ export default function KingmakerPendingPage({
 
   const sportCards = cards.filter((card) => cardMatchesSport(card, sportFilter));
   const clearanceCount = sportCards.filter(card => card.instaComp.clearanceUnpriced).length;
-  const visibleCards = clearanceOnly && folder === "pending"
+  const filteredCards = clearanceOnly && folder === "pending"
     ? sportCards.filter(card => card.instaComp.clearanceUnpriced) : sportCards;
+  const cardScannedMs = (card: PendingCard) => {
+    const raw = card.inventoryLifecycle?.receivedAt || card.createdAt || "";
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : 0;
+  };
+  const cardEnteredPrice = (card: PendingCard) => {
+    const edit = channelPriceEdits[card.inventoryItemId];
+    const candidates = [
+      Number(edit?.ebay || 0),
+      Number(edit?.website || 0),
+      Number(edit?.mercari || 0),
+      Number(card.instaComp.channelPricing?.ebayPrice || 0),
+      Number(card.instaComp.channelPricing?.websitePrice || 0),
+      Number(card.instaComp.channelPricing?.mercariPrice || 0),
+      Number(card.price || 0),
+    ];
+    for (const value of candidates) {
+      if (Number.isFinite(value) && value > 0) return value;
+    }
+    return 0;
+  };
+  const visibleCards = [...filteredCards].sort((a, b) => {
+    if (sortMode === "scanned_desc") {
+      const diff = cardScannedMs(b) - cardScannedMs(a);
+      return diff !== 0 ? diff : a.inventoryItemId.localeCompare(b.inventoryItemId);
+    }
+    if (sortMode === "scanned_asc") {
+      const diff = cardScannedMs(a) - cardScannedMs(b);
+      return diff !== 0 ? diff : a.inventoryItemId.localeCompare(b.inventoryItemId);
+    }
+    const priceA = cardEnteredPrice(a);
+    const priceB = cardEnteredPrice(b);
+    if (sortMode === "price_desc") {
+      if (priceA <= 0 && priceB > 0) return 1;
+      if (priceB <= 0 && priceA > 0) return -1;
+      const diff = priceB - priceA;
+      return diff !== 0 ? diff : cardScannedMs(b) - cardScannedMs(a);
+    }
+    if (priceA <= 0 && priceB > 0) return 1;
+    if (priceB <= 0 && priceA > 0) return -1;
+    const diff = priceA - priceB;
+    return diff !== 0 ? diff : cardScannedMs(b) - cardScannedMs(a);
+  });
 
   async function applyClearancePrice() {
     const targets = visibleCards.filter(card => selectedIds.has(card.inventoryItemId) && card.instaComp.clearanceUnpriced);
@@ -3045,6 +3090,30 @@ export default function KingmakerPendingPage({
               </button>
             ))}
           </div>
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center gap-2" aria-label="Sort cards">
+          <span className="text-xs font-black uppercase tracking-wider text-neutral-600">Sort:</span>
+          {([
+            ["scanned_desc", "Newest Scanned"],
+            ["scanned_asc", "Oldest Scanned"],
+            ["price_desc", "Price: High → Low"],
+            ["price_asc", "Price: Low → High"],
+          ] as const).map(([mode, label]) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setSortMode(mode)}
+              aria-pressed={sortMode === mode}
+              className={`rounded-full border px-3 py-1 text-xs font-black ${
+                sortMode === mode
+                  ? "border-indigo-800 bg-indigo-800 text-white"
+                  : "border-neutral-400 bg-white text-neutral-800 hover:border-neutral-800"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
         {pageError ? <div className="mt-5 rounded-xl border-2 border-red-700 bg-red-50 p-4 font-bold text-red-900">{pageError}</div> : null}
