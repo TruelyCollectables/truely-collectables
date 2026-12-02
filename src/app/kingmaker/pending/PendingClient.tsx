@@ -871,6 +871,30 @@ export default function KingmakerPendingPage({
     }
   }, [channelPriceEdits]);
   const [channelConditionEdits, setChannelConditionEdits] = useState<Record<string, string>>({});
+  const conditionEditsHydratedRef = useRef(false);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("kingmaker_pending_condition_edits_v1");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          setChannelConditionEdits((prev) => ({ ...parsed, ...prev }));
+        }
+      }
+    } catch {
+      // Ignore storage read errors.
+    } finally {
+      conditionEditsHydratedRef.current = true;
+    }
+  }, []);
+  useEffect(() => {
+    if (!conditionEditsHydratedRef.current) return;
+    try {
+      window.localStorage.setItem("kingmaker_pending_condition_edits_v1", JSON.stringify(channelConditionEdits));
+    } catch {
+      // Ignore storage write errors.
+    }
+  }, [channelConditionEdits]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [recompProgress, setRecompProgress] = useState<{
