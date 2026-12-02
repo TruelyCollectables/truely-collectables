@@ -179,7 +179,7 @@ function geminiImage(dataUrl: string) {
 }
 
 async function geminiVision(parts: Array<{ text: string } | ReturnType<typeof geminiImage>>, responseSchema: object, key: string) {
-  const model = process.env.OBBFB_GEMINI_MODEL?.trim() || "gemini-3.8-flash";
+  const model = process.env.OBBFB_GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite";
   if (!/^gemini-[a-z0-9.-]+$/.test(model)) throw new Error("Invalid Gemini model.");
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,

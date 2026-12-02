@@ -27,7 +27,7 @@ const DIRECT_GEMINI_DISABLED =
   String(process.env.INSTACOMP_TEACHER_GEMINI_DISABLED || "").trim().toLowerCase() === "true";
 
 const GEMINI_MODEL = String(
-  process.env.INSTACOMP_TEACHER_GEMINI_MODEL || "gemini-3.6-flash",
+  process.env.INSTACOMP_TEACHER_GEMINI_MODEL || "gemini-3.1-flash-lite",
 ).trim();
 const ANTHROPIC_MODEL = String(
   process.env.INSTACOMP_TEACHER_ANTHROPIC_MODEL || "claude-sonnet-4-6",

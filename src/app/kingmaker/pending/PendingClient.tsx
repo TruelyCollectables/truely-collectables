@@ -1893,7 +1893,11 @@ export default function KingmakerPendingPage({
     }
   }
 
-  async function publishChannels(targets: PendingCard[], action: ChannelAction) {
+  async function publishChannels(
+    targets: PendingCard[],
+    action: ChannelAction,
+    options: { suppressUi?: boolean; suppressConfirmation?: boolean } = {},
+  ) {
     if (queue === "redo_pending_resale") {
       setPageError("REDO review cards cannot be published until their identity, photos, pricing, and seller approval are independently cleared.");
       return;
@@ -1998,6 +2002,27 @@ export default function KingmakerPendingPage({
       );
       return;
     }
+    // Run Website and Mercari independently while keeping one combined UI
+    // transaction. The Mercari bridge owns a logged-in Chrome session and can
+    // take longer; suppress intermediate reloads so the card does not visibly
+    // move to Website Only between the two channel results.
+    if (action === "publish-website-mercari") {
+      if (!window.confirm(
+        `List ${targets.length} exact-card group${targets.length === 1 ? "" : "s"} to Website + Mercari? Each channel will be verified independently and the list will refresh once both results are known.`,
+      )) return;
+      await publishChannels(targets, "publish-website", {
+        suppressUi: true,
+        suppressConfirmation: true,
+      });
+      await publishChannels(targets, "publish-mercari", {
+        suppressUi: true,
+        suppressConfirmation: true,
+      });
+      setSelectedIds(new Set());
+      await load(queue || queueFromLocation() || "listings", folderFromLocation());
+      return;
+    }
+
     const label =
       action === "publish-website"
         ? "website"
@@ -2005,17 +2030,13 @@ export default function KingmakerPendingPage({
           ? "eBay"
           : action === "publish-mercari"
             ? "Mercari"
-            : action === "publish-website-mercari"
-              ? "Website + Mercari"
-              : "Website + eBay + Mercari";
+            : "Website + eBay + Mercari";
     const confirmation = action === "publish-mercari"
       ? `List ${targets.length} exact-card group${targets.length === 1 ? "" : "s"} LIVE on the Mercari account logged into Chrome on the Mac? eBay will not be touched. Smart Pricing stays OFF and buyer free shipping stays OFF.`
-      : action === "publish-website-mercari"
-        ? `List ${targets.length} exact-card group${targets.length === 1 ? "" : "s"} to Website + Mercari? eBay will not be touched. Website and Mercari will each use their own price shown on screen.`
       : action === "publish-all-3"
         ? `List ${targets.length} exact-card group${targets.length === 1 ? "" : "s"} to ALL 3 channels: Website, eBay, and Mercari? Each channel will use its own price shown on screen.`
         : `List ${targets.length} exact-card group${targets.length === 1 ? "" : "s"} to ${label}? Group quantities and the channel prices shown on screen will be used.`;
-    if (!window.confirm(confirmation)) return;
+    if (!options.suppressConfirmation && !window.confirm(confirmation)) return;
 
     setBusyId(targets.length === 1 ? targets[0].inventoryItemId : "bulk");
     setPageError("");
@@ -2069,9 +2090,7 @@ export default function KingmakerPendingPage({
               ? ebayPublished
               : action === "publish-mercari"
                 ? mercariPublished
-                : action === "publish-website-mercari"
-                  ? websitePublished && mercariPublished
-                  : websitePublished && ebayPublished && mercariPublished;
+                : websitePublished && ebayPublished && mercariPublished;
         if (!response.ok || data.success !== true || !requestedChannelsPublished) {
           const partialChannels = [
             websitePublished ? "website LIVE" : null,
@@ -2093,14 +2112,16 @@ export default function KingmakerPendingPage({
             ? `eBay ${ebayCompleted}/${targets.length}`
             : action === "publish-mercari"
               ? `Mercari ${mercariCompleted}/${targets.length} LIVE`
-              : action === "publish-website-mercari"
-                ? `Website ${websiteCompleted}/${targets.length} · Mercari ${mercariCompleted}/${targets.length} LIVE`
-                : `Website ${websiteCompleted}/${targets.length} · eBay ${ebayCompleted}/${targets.length} · Mercari ${mercariCompleted}/${targets.length}`;
+              : `Website ${websiteCompleted}/${targets.length} · eBay ${ebayCompleted}/${targets.length} · Mercari ${mercariCompleted}/${targets.length}`;
       const failureSummary = failures.length ? ` ${failures[0]}` : "";
-      setNotice(`Publish result: ${completed}/${targets.length} exact-card group${targets.length === 1 ? "" : "s"} fully completed · ${channelSummary}.${failureSummary}`);
-      if (failures.length) setPageError(failures.slice(0, 3).join(" · "));
-      setSelectedIds(new Set());
-      await load(queue || queueFromLocation() || "listings", folderFromLocation());
+      if (!options.suppressUi) {
+        setNotice(`Publish result: ${completed}/${targets.length} exact-card group${targets.length === 1 ? "" : "s"} fully completed · ${channelSummary}.${failureSummary}`);
+        if (failures.length) setPageError(failures.slice(0, 3).join(" · "));
+        setSelectedIds(new Set());
+        await load(queue || queueFromLocation() || "listings", folderFromLocation());
+      } else if (failures.length) {
+        setPageError(failures.slice(0, 3).join(" · "));
+      }
     } catch (error) {
       setPageError(message(error));
     } finally {

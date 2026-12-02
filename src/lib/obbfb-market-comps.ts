@@ -13,6 +13,14 @@ const record = (v: unknown): Json => v && typeof v === "object" && !Array.isArra
 const str = (v: unknown) => String(v || "").trim();
 const LOOKBACK_MS = 365 * 86_400_000;
 const SPORTSCARDSPRO_LINK = "https://www.sportscardspro.com/search-products?q=";
+export type CompetitionStats = {
+  count: number;
+  low: number | null;
+  median: number | null;
+  high: number | null;
+  average: number | null;
+};
+
 export type OBBFBComps = {
   status: "comped" | "0 Comps — Seller Price Required";
   medianComp: number | null;
@@ -22,8 +30,41 @@ export type OBBFBComps = {
   providerCoverage: Json[];
   priceGuide: Json | null;
   activeListings: Json[];
+  competitionStats: CompetitionStats;
   source: string;
 };
+
+function activeTotalPrice(row: Json): number {
+  const base = Number(row.totalPrice ?? row.price ?? 0);
+  if (!Number.isFinite(base) || base <= 0) return Number.POSITIVE_INFINITY;
+  if (row.totalPrice != null || row.priceIncludesShipping === true) return base;
+  const ship = Number(row.shipping ?? row.shippingCost ?? 0);
+  return Number.isFinite(ship) && ship > 0 ? base + ship : base;
+}
+
+function summarizeCompetition(rows: Json[]): { sorted: Json[]; stats: CompetitionStats } {
+  const sorted = [...rows].sort((a, b) => activeTotalPrice(a) - activeTotalPrice(b));
+  const prices = sorted
+    .map(activeTotalPrice)
+    .filter((v) => Number.isFinite(v) && v > 0);
+  if (!prices.length) {
+    return { sorted, stats: { count: 0, low: null, median: null, high: null, average: null } };
+  }
+  const mid = Math.floor(prices.length / 2);
+  const median = prices.length % 2 === 1 ? prices[mid] : (prices[mid - 1] + prices[mid]) / 2;
+  const avg = prices.reduce((s, v) => s + v, 0) / prices.length;
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  return {
+    sorted,
+    stats: {
+      count: prices.length,
+      low: round2(prices[0]),
+      median: round2(median),
+      high: round2(prices[prices.length - 1]),
+      average: round2(avg),
+    },
+  };
+}
 
 export async function getPreviousVerifiedCopySale(identity: DirectCardIdentity, now = new Date()): Promise<VerifiedSale | null> {
   if (!identity.serialNumber) return null;
@@ -135,20 +176,26 @@ export async function researchOBBFBComps(identity: DirectCardIdentity, title: st
     });
     const priorComps = prior ? select365DayComps([prior], identity) : null;
     const selected = priorComps?.status === "comped" ? priorComps : select365DayComps(sales, identity);
+    const filteredActive = Array.isArray(market.active)
+      ? market.active.map(record).filter(row => str(row.title) && !marketVariantMismatch(str(row.title), identity))
+      : [];
+    const { sorted: activeListings, stats: competitionStats } = summarizeCompetition(filteredActive);
     return {
       ...selected, providerCoverage, priceGuide: Object.keys(record(market.priceGuide)).length ? record(market.priceGuide) : null,
-      activeListings: Array.isArray(market.active) ? market.active.map(record).filter(row => str(row.title) && !marketVariantMismatch(str(row.title), identity)) : [],
+      activeListings,
+      competitionStats,
       source: priorComps?.status === "comped" ? "verified_prior_sale_different_serial" : "mac_verified_365_day_sold_comps",
     };
   } catch (error) {
     providerCoverage.push({ source: "mac_direct_market", status: "error", message: String(error instanceof Error ? error.message : error).slice(0, 200) });
     const priorComps = prior ? select365DayComps([prior], identity) : null;
+    const emptyCompStats: CompetitionStats = { count: 0, low: null, median: null, high: null, average: null };
     if (priorComps?.status === "comped") {
-      return { ...priorComps, providerCoverage, priceGuide: null, activeListings: [], source: "verified_prior_sale_different_serial" };
+      return { ...priorComps, providerCoverage, priceGuide: null, activeListings: [], competitionStats: emptyCompStats, source: "verified_prior_sale_different_serial" };
     }
     return {
       status: "0 Comps — Seller Price Required", medianComp: null, suggestedPrice: null,
-      accepted: [], rejected: [], providerCoverage, priceGuide: null, activeListings: [], source: "no_verified_sales",
+      accepted: [], rejected: [], providerCoverage, priceGuide: null, activeListings: [], competitionStats: emptyCompStats, source: "no_verified_sales",
     };
   }
 }
