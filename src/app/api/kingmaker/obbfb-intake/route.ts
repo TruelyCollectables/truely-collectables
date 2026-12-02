@@ -156,7 +156,10 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       visionError = error instanceof Error ? error.message.slice(0, 240) : "Direct vision unavailable.";
     }
-    const identityComplete = Boolean(identity?.parallel && identitySufficient(identity));
+    const identityComplete = Boolean(
+      (identity?.parallel || identity?.subset || identity?.isAutograph || identity?.isRelic) &&
+      identitySufficient(identity),
+    );
     const title = identity ? formatDirectTitle(identity) : "Unidentified card — seller vision review required";
     const description = identity ? buildDirectDescription(identity) : "Front/back images archived. Seller must identify and price this item before publishing.";
     const frontImageUrl = kingmakerScanImageUrl(archived.scan_id, "front");
