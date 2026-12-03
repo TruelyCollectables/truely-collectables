@@ -965,6 +965,58 @@ export default function KingmakerPendingPage({
   const [folder, setFolder] = useState<ListingFolder>(initialFolder);
   const [sportFilter, setSportFilter] = useState<SportFilter>("All Sports");
   const [sortMode, setSortMode] = useState<"scanned_desc" | "scanned_asc" | "price_desc" | "price_asc">("scanned_desc");
+  const [soldViewOpen, setSoldViewOpen] = useState(false);
+  const [soldLoading, setSoldLoading] = useState(false);
+  const [soldError, setSoldError] = useState("");
+  const [soldYearFilter, setSoldYearFilter] = useState<string>("all");
+  const [soldSearch, setSoldSearch] = useState("");
+  const [soldData, setSoldData] = useState<{
+    totalCount: number;
+    recentCount: number;
+    archivedCount: number;
+    totalValue: number;
+    items: Array<{
+      id: string;
+      title: string;
+      player?: string | null;
+      sport?: string | null;
+      price: number;
+      soldAt: string;
+      year: number;
+      month: number;
+      monthKey: string;
+      monthLabel: string;
+      platform: string;
+      archived: boolean;
+      status: string;
+      imageUrl?: string | null;
+      ebayId?: string | null;
+      mercariId?: string | null;
+    }>;
+  } | null>(null);
+
+  async function openSoldTab() {
+    setSoldViewOpen(true);
+    setSoldLoading(true);
+    setSoldError("");
+    try {
+      const session = await getFreshAccountSession(5 * 60, false);
+      if (!session?.access_token) throw new Error("Seller login is required.");
+      const resp = await fetch("/api/account/seller/kingmaker-sold", {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        cache: "no-store",
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.ok !== true) {
+        throw new Error(data.error || "Could not load Sold history.");
+      }
+      setSoldData(data);
+    } catch (error) {
+      setSoldError(message(error));
+    } finally {
+      setSoldLoading(false);
+    }
+  }
   const [saleChannels, setSaleChannels] = useState<Set<"website" | "ebay" | "mercari">>(() => defaultChannelsForFolder(initialFolder));
   const [saleScope, setSaleScope] = useState<"filtered" | "selected">("filtered");
   const [saleRound99, setSaleRound99] = useState(true);
@@ -3156,7 +3208,178 @@ export default function KingmakerPendingPage({
           >
             Pending Review · {countsLoaded ? (queueCounts.verification ?? 0) : "—"}
           </button>
+          <button
+            type="button"
+            onClick={() => void openSoldTab()}
+            aria-pressed={soldViewOpen}
+            className={`rounded-xl border-2 px-4 py-2.5 text-sm font-black ${
+              soldViewOpen
+                ? "border-emerald-950 bg-emerald-800 text-white"
+                : "border-emerald-800 bg-emerald-50 text-emerald-950 hover:border-emerald-950"
+            }`}
+          >
+            Sold &amp; Comp Bank{soldData ? ` · ${soldData.totalCount}` : ""}
+          </button>
+          {soldViewOpen ? (
+            <button
+              type="button"
+              onClick={() => setSoldViewOpen(false)}
+              className="rounded-xl border-2 border-neutral-800 bg-white px-4 py-2.5 text-sm font-black text-neutral-900 hover:bg-neutral-100"
+            >
+              ← Back to Active Listings
+            </button>
+          ) : null}
         </div>
+
+        {soldViewOpen ? (() => {
+          const allItems = soldData?.items || [];
+          const years = Array.from(new Set(allItems.map((it) => String(it.year)))).sort((a, b) => Number(b) - Number(a));
+          const q = soldSearch.trim().toLowerCase();
+          const filtered = allItems.filter((it) => {
+            if (soldYearFilter !== "all" && String(it.year) !== soldYearFilter) return false;
+            if (q && !`${it.title} ${it.player || ""} ${it.sport || ""} ${it.platform}`.toLowerCase().includes(q)) return false;
+            return true;
+          });
+          const byMonth = new Map<string, { monthKey: string; monthLabel: string; year: number; totalValue: number; items: typeof filtered }>();
+          for (const it of filtered) {
+            const existing = byMonth.get(it.monthKey);
+            if (existing) {
+              existing.items.push(it);
+              existing.totalValue += Number(it.price || 0);
+            } else {
+              byMonth.set(it.monthKey, {
+                monthKey: it.monthKey,
+                monthLabel: it.monthLabel,
+                year: it.year,
+                totalValue: Number(it.price || 0),
+                items: [it],
+              });
+            }
+          }
+          const monthGroups = Array.from(byMonth.values()).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+          return (
+            <section className="mt-5 space-y-5 rounded-2xl border-2 border-emerald-900 bg-white p-5 shadow-[6px_6px_0_#064e3b]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-2xl font-black text-emerald-950">Sold History &amp; Comp Bank</h2>
+                  <p className="text-sm font-semibold text-neutral-600">
+                    All sales grouped by Year &amp; Month. Cards sold &gt;30 days ago auto-archive for backup &amp; comp reference while remaining browsable here.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={soldLoading}
+                  onClick={() => void openSoldTab()}
+                  className="rounded-xl bg-emerald-800 px-4 py-2 text-sm font-black text-white disabled:opacity-40"
+                >
+                  {soldLoading ? "Refreshing…" : "Refresh Sold"}
+                </button>
+              </div>
+
+              {soldError ? (
+                <div className="rounded-xl border-2 border-red-700 bg-red-50 p-3 text-sm font-bold text-red-900">{soldError}</div>
+              ) : null}
+
+              {soldData ? (
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <div className="rounded-xl border-2 border-neutral-900 bg-neutral-50 p-3">
+                    <div className="text-xs font-black uppercase text-neutral-500">Total Sold</div>
+                    <div className="mt-1 text-2xl font-black">{soldData.totalCount.toLocaleString()}</div>
+                  </div>
+                  <div className="rounded-xl border-2 border-emerald-800 bg-emerald-50 p-3">
+                    <div className="text-xs font-black uppercase text-emerald-700">Total Sales Value</div>
+                    <div className="mt-1 text-2xl font-black text-emerald-950">{money(soldData.totalValue)}</div>
+                  </div>
+                  <div className="rounded-xl border-2 border-blue-800 bg-blue-50 p-3">
+                    <div className="text-xs font-black uppercase text-blue-700">Recent (≤30 Days)</div>
+                    <div className="mt-1 text-2xl font-black text-blue-950">{soldData.recentCount.toLocaleString()}</div>
+                  </div>
+                  <div className="rounded-xl border-2 border-slate-700 bg-slate-50 p-3">
+                    <div className="text-xs font-black uppercase text-slate-600">Archived (&gt;30d Comps)</div>
+                    <div className="mt-1 text-2xl font-black text-slate-900">{soldData.archivedCount.toLocaleString()}</div>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-neutral-200 pt-3">
+                <span className="text-xs font-black uppercase tracking-wider text-neutral-600">Year:</span>
+                <button
+                  type="button"
+                  onClick={() => setSoldYearFilter("all")}
+                  className={`rounded-full border px-3 py-1 text-xs font-black ${soldYearFilter === "all" ? "border-emerald-800 bg-emerald-800 text-white" : "border-neutral-400 bg-white text-neutral-800"}`}
+                >
+                  All Years
+                </button>
+                {years.map((yr) => (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() => setSoldYearFilter(yr)}
+                    className={`rounded-full border px-3 py-1 text-xs font-black ${soldYearFilter === yr ? "border-emerald-800 bg-emerald-800 text-white" : "border-neutral-400 bg-white text-neutral-800"}`}
+                  >
+                    {yr}
+                  </button>
+                ))}
+                <input
+                  type="search"
+                  value={soldSearch}
+                  onChange={(event) => setSoldSearch(event.target.value)}
+                  placeholder="Search player, set, or card # for comps…"
+                  className="ml-auto w-full max-w-xs rounded-lg border-2 border-neutral-300 px-3 py-1.5 text-sm font-semibold focus:border-emerald-800 focus:outline-none"
+                />
+              </div>
+
+              {soldLoading && !soldData ? (
+                <p className="py-8 text-center font-bold text-neutral-500">Loading sold history…</p>
+              ) : monthGroups.length === 0 ? (
+                <p className="py-8 text-center font-bold text-neutral-500">No sold cards match this filter.</p>
+              ) : (
+                <div className="space-y-5">
+                  {monthGroups.map((group) => (
+                    <div key={group.monthKey} className="rounded-xl border-2 border-neutral-900 bg-neutral-50 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-300 pb-2">
+                        <h3 className="text-lg font-black text-neutral-950">{group.monthLabel}</h3>
+                        <span className="rounded-full bg-emerald-800 px-3 py-1 text-xs font-black text-white">
+                          {group.items.length} sold · {money(group.totalValue)}
+                        </span>
+                      </div>
+                      <div className="mt-3 divide-y divide-neutral-200">
+                        {group.items.map((item) => (
+                          <div key={`${group.monthKey}-${item.id}`} className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+                            <div className="flex min-w-0 flex-1 items-center gap-3">
+                              {item.imageUrl ? (
+                                <img
+                                  src={item.imageUrl}
+                                  alt={item.title}
+                                  className="h-14 w-10 shrink-0 rounded border border-neutral-300 object-cover"
+                                />
+                              ) : null}
+                              <div className="min-w-0">
+                                <div className="truncate text-sm font-black text-neutral-950">{item.title}</div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-neutral-600">
+                                  <span>{new Date(item.soldAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
+                                  <span>·</span>
+                                  <span>{item.platform}</span>
+                                  {item.sport ? <><span>·</span><span>{item.sport}</span></> : null}
+                                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${item.archived ? "bg-slate-200 text-slate-800" : "bg-emerald-100 text-emerald-900"}`}>
+                                    {item.archived ? "Archived (30d+ Comp)" : "Sold"}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="text-right text-base font-black text-emerald-900">
+                              {item.price > 0 ? money(item.price) : "—"}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          );
+        })() : null}
 
         <div className="mt-3 flex flex-wrap items-center gap-2" aria-label="Sport category filter">
           <span className="text-xs font-black uppercase tracking-wider text-neutral-600">Sport Filter:</span>
