@@ -903,6 +903,14 @@ export default function KingmakerPendingPage({
     total: number;
     currentTitle: string;
   } | null>(null);
+  const [publishProgress, setPublishProgress] = useState<{
+    done: number;
+    total: number;
+    succeeded: number;
+    failed: number;
+    channelLabel: string;
+    currentTitle: string;
+  } | null>(null);
   const [pageError, setPageError] = useState("");
   const [notice, setNotice] = useState("");
   const [purchaseMatches, setPurchaseMatches] = useState<Record<string, PurchaseMatchState>>({});
@@ -1426,6 +1434,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -1482,6 +1491,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -1511,6 +1521,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -1576,6 +1587,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -1646,6 +1658,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -1719,6 +1732,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -1747,6 +1761,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -1785,6 +1800,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -1818,6 +1834,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -1868,6 +1885,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -1946,6 +1964,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -2115,6 +2134,14 @@ export default function KingmakerPendingPage({
     setBusyId(targets.length === 1 ? targets[0].inventoryItemId : "bulk");
     setPageError("");
     setNotice(`Publishing ${targets.length} group${targets.length === 1 ? "" : "s"} to ${label}…`);
+    setPublishProgress({
+      done: 0,
+      total: targets.length,
+      succeeded: 0,
+      failed: 0,
+      channelLabel: label,
+      currentTitle: targets[0]?.title || "",
+    });
     try {
       const session = await getFreshAccountSession(5 * 60, false);
       if (!session?.access_token) throw new Error("Seller login is required.");
@@ -2122,8 +2149,17 @@ export default function KingmakerPendingPage({
       let websiteCompleted = 0;
       let ebayCompleted = 0;
       let mercariCompleted = 0;
+      let processed = 0;
       const failures: string[] = [];
       for (const card of targets) {
+        setPublishProgress({
+          done: processed,
+          total: targets.length,
+          succeeded: completed,
+          failed: failures.length,
+          channelLabel: label,
+          currentTitle: card.title,
+        });
         const channel = card.instaComp.channelPricing;
         const edited = channelPriceEdits[card.inventoryItemId];
         const websitePrice = Number(edited?.website || channel?.websitePrice || 0);
@@ -2186,6 +2222,15 @@ export default function KingmakerPendingPage({
             return next;
           });
         }
+        processed += 1;
+        setPublishProgress({
+          done: processed,
+          total: targets.length,
+          succeeded: completed,
+          failed: failures.length,
+          channelLabel: label,
+          currentTitle: card.title,
+        });
       }
       const channelSummary =
         action === "publish-website"
@@ -2210,6 +2255,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -2257,6 +2303,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -2317,6 +2364,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -2358,6 +2406,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -2491,6 +2540,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -2550,6 +2600,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -2596,6 +2647,7 @@ export default function KingmakerPendingPage({
       setLocalError((current) => ({ ...current, [card.inventoryItemId]: message(error) }));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -2686,6 +2738,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
   const renderedCards = visibleCards.slice(0, renderLimit);
@@ -2831,6 +2884,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -2870,6 +2924,7 @@ export default function KingmakerPendingPage({
       setPageError(message(error));
     } finally {
       setBusyId(null);
+      setPublishProgress(null);
     }
   }
 
@@ -3117,6 +3172,27 @@ export default function KingmakerPendingPage({
         </div>
 
         {pageError ? <div className="mt-5 rounded-xl border-2 border-red-700 bg-red-50 p-4 font-bold text-red-900">{pageError}</div> : null}
+        {publishProgress ? (() => {
+          const pct = Math.min(100, Math.round((publishProgress.done / Math.max(1, publishProgress.total)) * 100));
+          return (
+            <div className="mt-4 rounded-xl border-2 border-emerald-800 bg-emerald-50 p-4 shadow-[4px_4px_0_#065f46]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-black text-emerald-950">
+                <span className="truncate pr-3">
+                  Publishing {Math.min(publishProgress.done + 1, publishProgress.total)} / {publishProgress.total} ({pct}%) → {publishProgress.channelLabel} — {publishProgress.currentTitle}
+                </span>
+                <span>
+                  {pct}% · Live: {publishProgress.succeeded}{publishProgress.failed ? ` · Failed: ${publishProgress.failed}` : ""}
+                </span>
+              </div>
+              <div className="mt-2 h-3.5 w-full overflow-hidden rounded-full bg-emerald-200">
+                <div
+                  className="h-full rounded-full bg-emerald-700 transition-all duration-300"
+                  style={{ width: `${Math.max(pct, 4)}%` }}
+                />
+              </div>
+            </div>
+          );
+        })() : null}
         {notice ? <div className="mt-5 rounded-xl border-2 border-emerald-700 bg-emerald-50 p-4 font-bold text-emerald-900">{notice}</div> : null}
 
         {!loading && !cards.length && !pageError ? (

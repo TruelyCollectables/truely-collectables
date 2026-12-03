@@ -343,7 +343,7 @@ export async function POST(request: Request) {
     // Mac-local Master Listings authority.
     const isOwner = OWNER_EMAILS.has(String(account.email || "").toLowerCase());
 
-    const requested = await getMacMasterListingRow(inventoryItemId, 10_000);
+    const requested = await getMacMasterListingRow(inventoryItemId, 30_000);
     if (!requested) {
       return Response.json(
         { success: false, error: "Mac-local KINGMAKER listing group was not found." },
@@ -376,7 +376,7 @@ export async function POST(request: Request) {
       ? [requested]
       : (await listMacMasterListingGroup(groupKey, {
           compact: false,
-          timeoutMs: 10_000,
+          timeoutMs: 30_000,
         })).filter((row) => {
           if (row.status === "archived" || row.status === "sold") return false;
           if (wholeQuantity(row.quantity) < 1) return false;
