@@ -995,28 +995,42 @@ export default function KingmakerPendingPage({
     }>;
   } | null>(null);
 
-  async function openSoldTab() {
-    setSoldViewOpen(true);
-    setSoldLoading(true);
-    setSoldError("");
+  async function fetchSoldData(silent = false) {
+    if (!silent) {
+      setSoldLoading(true);
+      setSoldError("");
+    }
     try {
       const session = await getFreshAccountSession(5 * 60, false);
-      if (!session?.access_token) throw new Error("Seller login is required.");
+      if (!session?.access_token) {
+        if (!silent) throw new Error("Seller login is required.");
+        return;
+      }
       const resp = await fetch("/api/account/seller/kingmaker-sold", {
         headers: { Authorization: `Bearer ${session.access_token}` },
         cache: "no-store",
       });
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || data.ok !== true) {
-        throw new Error(data.error || "Could not load Sold history.");
+        if (!silent) throw new Error(data.error || "Could not load Sold history.");
+        return;
       }
       setSoldData(data);
     } catch (error) {
-      setSoldError(message(error));
+      if (!silent) setSoldError(message(error));
     } finally {
-      setSoldLoading(false);
+      if (!silent) setSoldLoading(false);
     }
   }
+
+  async function openSoldTab() {
+    setSoldViewOpen(true);
+    await fetchSoldData(false);
+  }
+
+  useEffect(() => {
+    void fetchSoldData(true);
+  }, []);
   const [saleChannels, setSaleChannels] = useState<Set<"website" | "ebay" | "mercari">>(() => defaultChannelsForFolder(initialFolder));
   const [saleScope, setSaleScope] = useState<"filtered" | "selected">("filtered");
   const [saleRound99, setSaleRound99] = useState(true);
@@ -3218,7 +3232,7 @@ export default function KingmakerPendingPage({
                 : "border-emerald-800 bg-emerald-50 text-emerald-950 hover:border-emerald-950"
             }`}
           >
-            Sold &amp; Comp Bank{soldData ? ` · ${soldData.totalCount}` : ""}
+            Sold &amp; Comp Bank · {soldData ? soldData.totalCount : "—"}
           </button>
           {soldViewOpen ? (
             <button
