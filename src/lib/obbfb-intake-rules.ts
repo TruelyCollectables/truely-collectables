@@ -47,10 +47,15 @@ export const printRun = (serial: unknown): string | null => {
   if (denomOnly && Number(denomOnly[1]) > 0) return `/${Number(denomOnly[1])}`;
   return null;
 };
-/** Hardcoded title rule: serial numbers in titles must ONLY show "/<printRun>" (e.g. "23/55" or "#344/349" -> "/55", "/349"). */
+/** Hardcoded title rule:
+ * 1. Serial numbers ONLY show "/<printRun>" (e.g. "23/55" or "#344/349" -> "/55", "/349").
+ * 2. Jumbo Relics / Team Logo Jumbos -> "Jumbo Patch" (never downgrade jumbo patches to generic "Relic").
+ * 3. Never repeat Rookie + RC (keep RC, strip standalone Rookie; if named insert like "Rookie Gems" is present, drop redundant RC).
+ * 4. Never repeat Relics + Relic.
+ */
 export function enforcePrintRunOnlySerialInTitle(title: string): string {
   const seenRuns = new Set<string>();
-  return title
+  let out = title
     .replace(/#?\b\d{1,5}\s*\/\s*0*(\d{1,6})\b/g, "/$1")
     .replace(/(^|\s)\/\s*0+(\d{1,6})\b/g, "$1/$2")
     .replace(/(^|\s)\/(\d{1,6})\b/g, (match, prefix, run) => {
@@ -58,8 +63,25 @@ export function enforcePrintRunOnlySerialInTitle(title: string): string {
       seenRuns.add(run);
       return `${prefix}/${run}`;
     })
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/\bJUMBO\s+Relics?\b/gi, "Jumbo Patch")
+    .replace(/\bTeam\s+Logo\s+Jumbos?\b/gi, "Team Logo Jumbo Patch");
+
+  // Deduplicate Rookie + RC
+  if (/\bRC\b/i.test(out) && /\bRookie\b/i.test(out)) {
+    const namedRookieInsert = /\bRookie\s+(?:Gems|Class|Photoshoot|Sweaters|Debut|Ticket|Introductions|Commemorative|Material|Patch|Jersey|Scripts|Roll|Rollers)\b/i.test(out);
+    if (namedRookieInsert) {
+      out = out.replace(/\bRC\b/gi, "");
+    } else {
+      out = out.replace(/\bRookie\b/gi, "");
+    }
+  }
+
+  // Deduplicate Relics ... Relic
+  if (/\bRelics\b/i.test(out)) {
+    out = out.replace(/\bRelic\b(?!s)/gi, "");
+  }
+
+  return out.replace(/\s+/g, " ").trim();
 }
 export function normalizeDirectIdentity(value: Record<string, unknown>): DirectCardIdentity {
   const autographEvidence = clean(value.autographEvidence, 240);
