@@ -116,11 +116,29 @@ export async function POST(request: Request) {
 
     const now = new Date().toISOString();
     const collectibleAsset = recordValue(metadata.collectible_asset);
+    const dualMarketplace = recordValue(metadata.dual_marketplace);
+    const dualWebsite = { ...recordValue(dualMarketplace.website) };
+    delete dualWebsite.price;
     const nextMetadata = {
       ...metadata,
+      price: nextPrice,
+      lockedPrice: nextPrice,
+      dual_marketplace: {
+        ...dualMarketplace,
+        ebay: {
+          ...recordValue(dualMarketplace.ebay),
+          price: nextPrice,
+        },
+        mercari: {
+          ...recordValue(dualMarketplace.mercari),
+          price: nextPrice,
+        },
+        website: dualWebsite,
+      },
       instacomp: {
         ...instaComp,
         listingPrice: nextPrice,
+        suggestedPrice: nextPrice,
         listingPriceSource: priceSource,
         listingPriceSetAt: now,
       },
