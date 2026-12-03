@@ -236,8 +236,7 @@ export async function searchMacMarketForIdentity(params: {
   const identity = params.identity;
   const year = text(identity.year, 20);
   const player = text(identity.player || identity.playerName, 180);
-  const cardNumber = text(identity.cardNumber || identity.card_number, 80);
-  if (!year || !player || !cardNumber) return null;
+  if (!year || !player) return null;
 
   const marketPath = params.include130point === true || params.includeFanatics === true
     ? "/v1/obbfb-market-comp/search" : "/v1/market-comp/search";

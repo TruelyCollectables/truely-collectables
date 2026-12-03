@@ -177,14 +177,58 @@ export async function researchOBBFBComps(identity: DirectCardIdentity, title: st
     const priorComps = prior ? select365DayComps([prior], identity) : null;
     const selected = priorComps?.status === "comped" ? priorComps : select365DayComps(sales, identity);
     const filteredActive = Array.isArray(market.active)
-      ? market.active.map(record).filter(row => str(row.title) && !marketVariantMismatch(str(row.title), identity))
+      ? market.active.map(record).filter(row =>
+          str(row.title) && (
+            str(row.source) === "mac_ebay_comparable_comp" ||
+            !marketVariantMismatch(str(row.title), identity)
+          )
+        )
       : [];
     const { sorted: activeListings, stats: competitionStats } = summarizeCompetition(filteredActive);
+
+    // When verified sold comps are unavailable (e.g. brand-new releases like 2026-27 Black Diamond),
+    // price cleanly from live Competitive Comps (median of lowest 7 competitive asks * 0.90, retail-rounded).
+    let finalStatus = selected.status;
+    let finalMedian = selected.medianComp;
+    let finalSuggested = selected.suggestedPrice;
+    let finalSource = priorComps?.status === "comped" ? "verified_prior_sale_different_serial" : "mac_verified_365_day_sold_comps";
+
+    if (finalStatus !== "comped" && competitionStats.count > 0) {
+      const compPrices = activeListings
+        .map(activeTotalPrice)
+        .filter((v) => Number.isFinite(v) && v > 0)
+        .slice(0, 7);
+      if (compPrices.length > 0) {
+        const mid = Math.floor(compPrices.length / 2);
+        const lowMed = compPrices.length % 2 === 1 ? compPrices[mid] : (compPrices[mid - 1] + compPrices[mid]) / 2;
+        const adj = lowMed * 0.9;
+        let cleanPrice = 1.49;
+        if (adj >= 25) {
+          cleanPrice = Math.round(adj) - 0.01;
+        } else if (adj >= 5) {
+          cleanPrice = Math.max(4.99, Math.round(adj) - 0.01);
+        } else if (adj > 1.49) {
+          cleanPrice = Math.max(1.49, Math.round(adj * 2) / 2 - 0.01);
+        }
+        finalStatus = "comped";
+        finalMedian = competitionStats.median;
+        finalSuggested = Math.round(cleanPrice * 100) / 100;
+        finalSource = activeListings.some((r) => str(r.source) === "mac_ebay_comparable_comp")
+          ? "ebay_comparable_comp_comp"
+          : "ebay_competitive_active_comps";
+      }
+    }
+
     return {
-      ...selected, providerCoverage, priceGuide: Object.keys(record(market.priceGuide)).length ? record(market.priceGuide) : null,
+      ...selected,
+      status: finalStatus,
+      medianComp: finalMedian,
+      suggestedPrice: finalSuggested,
+      providerCoverage,
+      priceGuide: Object.keys(record(market.priceGuide)).length ? record(market.priceGuide) : null,
       activeListings,
       competitionStats,
-      source: priorComps?.status === "comped" ? "verified_prior_sale_different_serial" : "mac_verified_365_day_sold_comps",
+      source: finalSource,
     };
   } catch (error) {
     providerCoverage.push({ source: "mac_direct_market", status: "error", message: String(error instanceof Error ? error.message : error).slice(0, 200) });
