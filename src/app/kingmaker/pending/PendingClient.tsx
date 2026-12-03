@@ -382,6 +382,45 @@ function writeMasterListingsCountCache(
   }
 }
 
+function playPublishSound(kind: "success" | "warning") {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = kind === "success"
+      ? [
+          { freq: 523.25, start: 0.0, dur: 0.14 },   // C5
+          { freq: 659.25, start: 0.11, dur: 0.14 },  // E5
+          { freq: 783.99, start: 0.22, dur: 0.16 },  // G5
+          { freq: 1046.5, start: 0.34, dur: 0.35 },  // C6 (bright finish)
+        ]
+      : [
+          { freq: 392.0, start: 0.0, dur: 0.18 },    // G4
+          { freq: 293.66, start: 0.2, dur: 0.32 },   // D4
+        ];
+    const now = ctx.currentTime;
+    for (const note of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = kind === "success" ? "triangle" : "sine";
+      osc.frequency.setValueAtTime(note.freq, now + note.start);
+      gain.gain.setValueAtTime(0.001, now + note.start);
+      gain.gain.exponentialRampToValueAtTime(0.22, now + note.start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + note.start + note.dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + note.start);
+      osc.stop(now + note.start + note.dur + 0.02);
+    }
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 1000);
+  } catch {
+    // Ignore browser audio errors.
+  }
+}
+
 type ChannelAction = "publish-website" | "publish-ebay" | "publish-both" | "publish-mercari" | "publish-website-mercari" | "publish-all-3";
 type MergeEbayStrategy = "keep_one" | "increase_existing";
 
@@ -2084,36 +2123,45 @@ export default function KingmakerPendingPage({
     if (action === "publish-website-mercari") {
       if (!window.confirm(
         `List ${targets.length} exact-card group${targets.length === 1 ? "" : "s"} to Website + Mercari? Each channel will be verified independently and the list will refresh once both results are known.`,
-      )) return;
-      await publishChannels(targets, "publish-website", {
+      )) return { completed: 0, total: targets.length, failed: 0 };
+      const webRes = await publishChannels(targets, "publish-website", {
         suppressUi: true,
         suppressConfirmation: true,
       });
-      await publishChannels(targets, "publish-mercari", {
+      const mercRes = await publishChannels(targets, "publish-mercari", {
         suppressUi: true,
         suppressConfirmation: true,
       });
+      const totalFailed = (webRes?.failed || 0) + (mercRes?.failed || 0);
       setSelectedIds(new Set());
+      setNotice(
+        `${totalFailed ? "⚠️" : "✅"} DONE! Website ${webRes?.completed ?? 0}/${targets.length} LIVE · Mercari ${mercRes?.completed ?? 0}/${targets.length} LIVE.`,
+      );
+      playPublishSound(totalFailed ? "warning" : "success");
       await load(queue || queueFromLocation() || "listings", folderFromLocation());
-      return;
+      return { completed: Math.min(webRes?.completed ?? 0, mercRes?.completed ?? 0), total: targets.length, failed: totalFailed };
     }
 
     if (action === "publish-all-3") {
       if (!options.suppressConfirmation && !window.confirm(
         `List ${targets.length} exact-card group${targets.length === 1 ? "" : "s"} to ALL 3 channels: Website + eBay first, then Mercari? Each channel will use its own price shown on screen.`,
-      )) return;
-      await publishChannels(targets, "publish-both", {
+      )) return { completed: 0, total: targets.length, failed: 0 };
+      const bothRes = await publishChannels(targets, "publish-both", {
         suppressUi: true,
         suppressConfirmation: true,
       });
-      await publishChannels(targets, "publish-mercari", {
+      const mercRes = await publishChannels(targets, "publish-mercari", {
         suppressUi: true,
         suppressConfirmation: true,
       });
+      const totalFailed = (bothRes?.failed || 0) + (mercRes?.failed || 0);
       setSelectedIds(new Set());
-      setNotice(`Finished publishing ${targets.length} group${targets.length === 1 ? "" : "s"} across Website + eBay + Mercari.`);
+      setNotice(
+        `${totalFailed ? "⚠️" : "✅"} DONE! Website + eBay ${bothRes?.completed ?? 0}/${targets.length} LIVE · Mercari ${mercRes?.completed ?? 0}/${targets.length} LIVE.`,
+      );
+      playPublishSound(totalFailed ? "warning" : "success");
       await load(queue || queueFromLocation() || "listings", folderFromLocation());
-      return;
+      return { completed: Math.min(bothRes?.completed ?? 0, mercRes?.completed ?? 0), total: targets.length, failed: totalFailed };
     }
 
     const label =
@@ -2244,15 +2292,20 @@ export default function KingmakerPendingPage({
                 : `Website ${websiteCompleted}/${targets.length} · eBay ${ebayCompleted}/${targets.length} · Mercari ${mercariCompleted}/${targets.length}`;
       const failureSummary = failures.length ? ` ${failures[0]}` : "";
       if (!options.suppressUi) {
-        setNotice(`Publish result: ${completed}/${targets.length} exact-card group${targets.length === 1 ? "" : "s"} fully completed · ${channelSummary}.${failureSummary}`);
+        const prefix = failures.length ? "⚠️" : "✅";
+        setNotice(`${prefix} DONE! ${completed}/${targets.length} exact-card group${targets.length === 1 ? "" : "s"} fully completed · ${channelSummary}.${failureSummary}`);
         if (failures.length) setPageError(failures.slice(0, 3).join(" · "));
+        playPublishSound(failures.length ? "warning" : "success");
         setSelectedIds(new Set());
         await load(queue || queueFromLocation() || "listings", folderFromLocation());
       } else if (failures.length) {
         setPageError(failures.slice(0, 3).join(" · "));
       }
+      return { completed, total: targets.length, failed: failures.length };
     } catch (error) {
       setPageError(message(error));
+      if (!options.suppressUi) playPublishSound("warning");
+      return { completed: 0, total: targets.length, failed: targets.length };
     } finally {
       setBusyId(null);
       setPublishProgress(null);
@@ -3169,6 +3222,14 @@ export default function KingmakerPendingPage({
               {label}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => playPublishSound("success")}
+            className="ml-auto rounded-full border border-emerald-700 bg-emerald-50 px-3 py-1 text-xs font-black text-emerald-900 hover:bg-emerald-100"
+            title="Test the publish completion chime"
+          >
+            🔊 Test Chime
+          </button>
         </div>
 
         {pageError ? <div className="mt-5 rounded-xl border-2 border-red-700 bg-red-50 p-4 font-bold text-red-900">{pageError}</div> : null}
