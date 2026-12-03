@@ -2063,7 +2063,7 @@ export default function KingmakerPendingPage({
     targets: PendingCard[],
     action: ChannelAction,
     options: { suppressUi?: boolean; suppressConfirmation?: boolean } = {},
-  ) {
+  ): Promise<{ completed: number; total: number; failed: number } | undefined> {
     if (queue === "redo_pending_resale") {
       setPageError("REDO review cards cannot be published until their identity, photos, pricing, and seller approval are independently cleared.");
       return;
