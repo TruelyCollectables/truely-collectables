@@ -388,34 +388,54 @@ function playPublishSound(kind: "success" | "warning") {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
-    const notes = kind === "success"
-      ? [
-          { freq: 523.25, start: 0.0, dur: 0.14 },   // C5
-          { freq: 659.25, start: 0.11, dur: 0.14 },  // E5
-          { freq: 783.99, start: 0.22, dur: 0.16 },  // G5
-          { freq: 1046.5, start: 0.34, dur: 0.35 },  // C6 (bright finish)
-        ]
-      : [
-          { freq: 392.0, start: 0.0, dur: 0.18 },    // G4
-          { freq: 293.66, start: 0.2, dur: 0.32 },   // D4
-        ];
     const now = ctx.currentTime;
-    for (const note of notes) {
-      const osc = ctx.createOscillator();
+
+    const playBrassNote = (freq: number, start: number, dur: number, peakGain = 0.22) => {
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.Q.setValueAtTime(2.5, now + start);
+      filter.frequency.setValueAtTime(550, now + start);
+      filter.frequency.exponentialRampToValueAtTime(2600, now + start + 0.045);
+      filter.frequency.exponentialRampToValueAtTime(1400, now + start + dur);
+
       const gain = ctx.createGain();
-      osc.type = kind === "success" ? "triangle" : "sine";
-      osc.frequency.setValueAtTime(note.freq, now + note.start);
-      gain.gain.setValueAtTime(0.001, now + note.start);
-      gain.gain.exponentialRampToValueAtTime(0.22, now + note.start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + note.start + note.dur);
-      osc.connect(gain);
+      gain.gain.setValueAtTime(0.001, now + start);
+      gain.gain.exponentialRampToValueAtTime(peakGain, now + start + 0.035);
+      gain.gain.setValueAtTime(peakGain * 0.85, now + start + Math.max(0.04, dur - 0.07));
+      gain.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
+
+      // Dual slightly detuned sawtooth oscillators for rich medieval brass horn timbre
+      for (const detune of [-5, 5]) {
+        const osc = ctx.createOscillator();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(freq, now + start);
+        osc.detune.setValueAtTime(detune, now + start);
+        osc.connect(filter);
+        osc.start(now + start);
+        osc.stop(now + start + dur + 0.03);
+      }
+      filter.connect(gain);
       gain.connect(ctx.destination);
-      osc.start(now + note.start);
-      osc.stop(now + note.start + note.dur + 0.02);
+    };
+
+    if (kind === "success") {
+      // Medieval Times royal trumpet fanfare: "DA - DA - DA - DAAAA!"
+      playBrassNote(392.0, 0.0, 0.14, 0.18);    // G4 (da)
+      playBrassNote(523.25, 0.14, 0.14, 0.2);   // C5 (da)
+      playBrassNote(659.25, 0.28, 0.14, 0.22);  // E5 (da)
+      // Held royal brass chord (DAAAA!)
+      playBrassNote(783.99, 0.43, 0.62, 0.24);  // G5 lead
+      playBrassNote(523.25, 0.43, 0.62, 0.12);  // C5 harmony
+      playBrassNote(392.0, 0.43, 0.62, 0.1);    // G4 bass horn
+    } else {
+      // Low medieval war horn warning: "BWAAAM - BWAAAM"
+      playBrassNote(196.0, 0.0, 0.28, 0.2);     // G3
+      playBrassNote(146.83, 0.3, 0.45, 0.22);   // D3
     }
+
     window.setTimeout(() => {
       void ctx.close().catch(() => {});
-    }, 1000);
+    }, 1300);
   } catch {
     // Ignore browser audio errors.
   }
@@ -3477,9 +3497,9 @@ export default function KingmakerPendingPage({
             type="button"
             onClick={() => playPublishSound("success")}
             className="ml-auto rounded-full border border-emerald-700 bg-emerald-50 px-3 py-1 text-xs font-black text-emerald-900 hover:bg-emerald-100"
-            title="Test the publish completion chime"
+            title="Test the Medieval Times royal fanfare horn"
           >
-            🔊 Test Chime
+            🎺 Test Horn
           </button>
         </div>
 
