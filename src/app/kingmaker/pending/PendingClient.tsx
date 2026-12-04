@@ -2282,24 +2282,38 @@ export default function KingmakerPendingPage({
         const cardCondition = String(
           channelConditionEdits[card.inventoryItemId] ?? channel?.ebayCardCondition ?? card.condition ?? "Near Mint or Better",
         ).trim();
-        const response = await fetch("/api/account/seller/instacomp-pending/channel", {
+        const payloadBody = JSON.stringify({
+          action,
+          inventoryItemId: card.inventoryItemId,
+          ebayPrice: ebayPrice || undefined,
+          mercariPrice: mercariPrice || undefined,
+          websitePrice: websitePrice || undefined,
+          cardCondition: cardCondition || undefined,
+          manualChannelPrices: Boolean(edited),
+          confirmIdentity: true,
+          operatorOverride: true,
+        });
+        let response = await fetch("/api/account/seller/instacomp-pending/channel", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${session.access_token}`,
           },
-          body: JSON.stringify({
-            action,
-            inventoryItemId: card.inventoryItemId,
-            ebayPrice: ebayPrice || undefined,
-            mercariPrice: mercariPrice || undefined,
-            websitePrice: websitePrice || undefined,
-            cardCondition: cardCondition || undefined,
-            manualChannelPrices: Boolean(edited),
-            confirmIdentity: true,
-            operatorOverride: true,
-          }),
+          body: payloadBody,
         });
+        // If Mercari hit a transient Cloudflare 524/502/503 tunnel drop, retry once after 2.5s:
+        // the Mac-local receipt already saved the live itemId so retry recovers cleanly in < 1s.
+        if (action === "publish-mercari" && !response.ok && (response.status === 502 || response.status === 503 || response.status === 504 || response.status === 524 || response.status === 522)) {
+          await new Promise((resolve) => window.setTimeout(resolve, 2500));
+          response = await fetch("/api/account/seller/instacomp-pending/channel", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${session.access_token}`,
+            },
+            body: payloadBody,
+          });
+        }
         const data = await response.json().catch(() => ({}));
         const websitePublished = data.websitePublished === true;
         const ebayPublished = data.ebayPublished === true;
