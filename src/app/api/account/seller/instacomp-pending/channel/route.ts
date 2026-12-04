@@ -82,10 +82,19 @@ function trustedPublicCardImageUrl(raw: unknown): string | null {
   try {
     const parsed = new URL(value);
     if (parsed.protocol !== "https:") return null;
-    if (!/^[a-z0-9-]+\.supabase\.co$/i.test(parsed.hostname)) return null;
-    if (!parsed.pathname.startsWith("/storage/v1/object/public/tcos-product-images/")) return null;
     if (parsed.username || parsed.password) return null;
-    return value;
+    const r2Base = (
+      process.env.R2_PUBLIC_BASE_URL ||
+      process.env.NEXT_PUBLIC_R2_PRODUCT_IMAGES_URL ||
+      "https://pub-440e62de604a4115a2d8d6a77b7a7149.r2.dev"
+    ).replace(/\/+$/, "");
+    if (parsed.origin === new URL(r2Base).origin && parsed.pathname.startsWith("/tcos-product-images/")) {
+      return value;
+    }
+    if (/^[a-z0-9-]+\.supabase\.co$/i.test(parsed.hostname) && parsed.pathname.startsWith("/storage/v1/object/public/tcos-product-images/")) {
+      return value;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -667,8 +676,9 @@ export async function POST(request: Request) {
     }
 
     const verifiedCsvLocked = record(metadata.verifiedCsv).authority === "seller_verified_csv_v1";
+    const lockedMasterTitle = text(keeper.title, 200);
     const websiteTitle = enforcePrintRunOnlySerialInTitle(
-      verifiedCsvLocked ? String(keeper.title) : text(body.websiteTitle, 200) || text(storedWebsite.title, 200) || generated.websiteTitle,
+      verifiedCsvLocked ? String(keeper.title) : text(body.websiteTitle, 200) || lockedMasterTitle || text(storedWebsite.title, 200) || generated.websiteTitle,
     );
     // Seller-approved description saved in Kingmaker must take precedence over
     // stale per-channel/generated drafts when the publish action runs later.
@@ -679,7 +689,7 @@ export async function POST(request: Request) {
       text(storedWebsite.description, 100_000) ||
       generated.websiteDescription;
     const ebayTitle = enforcePrintRunOnlySerialInTitle(
-      text(body.ebayTitle, 80) || text(storedEbay.title, 80) || generated.ebayTitle,
+      verifiedCsvLocked ? String(keeper.title) : text(body.ebayTitle, 80) || lockedMasterTitle || text(storedEbay.title, 80) || generated.ebayTitle,
     ).slice(0, 80).trim();
     const ebayDescription =
       text(body.ebayDescription, 100_000) ||
