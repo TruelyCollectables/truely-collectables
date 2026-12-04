@@ -2097,7 +2097,7 @@ export default function KingmakerPendingPage({
     targets: PendingCard[],
     action: ChannelAction,
     options: { suppressUi?: boolean; suppressConfirmation?: boolean } = {},
-  ): Promise<{ completed: number; total: number; failed: number } | undefined> {
+  ): Promise<{ completed: number; total: number; failed: number; errors?: string[] } | undefined> {
     if (queue === "redo_pending_resale") {
       setPageError("REDO review cards cannot be published until their identity, photos, pricing, and seller approval are independently cleared.");
       return;
@@ -2219,13 +2219,19 @@ export default function KingmakerPendingPage({
         suppressConfirmation: true,
       });
       const totalFailed = (webRes?.failed || 0) + (mercRes?.failed || 0);
+      const allErrors = [...(webRes?.errors || []), ...(mercRes?.errors || [])];
+      if (allErrors.length) {
+        setPageError(allErrors.slice(0, 6).join(" | "));
+      } else {
+        setPageError("");
+      }
       setSelectedIds(new Set());
       setNotice(
         `${totalFailed ? "⚠️" : "✅"} DONE! Website ${webRes?.completed ?? 0}/${targets.length} LIVE · Mercari ${mercRes?.completed ?? 0}/${targets.length} LIVE.`,
       );
       playPublishSound(totalFailed ? "warning" : "success");
       await load(queue || queueFromLocation() || "listings", folderFromLocation());
-      return { completed: Math.min(webRes?.completed ?? 0, mercRes?.completed ?? 0), total: targets.length, failed: totalFailed };
+      return { completed: Math.min(webRes?.completed ?? 0, mercRes?.completed ?? 0), total: targets.length, failed: totalFailed, errors: allErrors };
     }
 
     if (action === "publish-all-3") {
@@ -2241,13 +2247,19 @@ export default function KingmakerPendingPage({
         suppressConfirmation: true,
       });
       const totalFailed = (bothRes?.failed || 0) + (mercRes?.failed || 0);
+      const allErrors = [...(bothRes?.errors || []), ...(mercRes?.errors || [])];
+      if (allErrors.length) {
+        setPageError(allErrors.slice(0, 6).join(" | "));
+      } else {
+        setPageError("");
+      }
       setSelectedIds(new Set());
       setNotice(
         `${totalFailed ? "⚠️" : "✅"} DONE! Website + eBay ${bothRes?.completed ?? 0}/${targets.length} LIVE · Mercari ${mercRes?.completed ?? 0}/${targets.length} LIVE.`,
       );
       playPublishSound(totalFailed ? "warning" : "success");
       await load(queue || queueFromLocation() || "listings", folderFromLocation());
-      return { completed: Math.min(bothRes?.completed ?? 0, mercRes?.completed ?? 0), total: targets.length, failed: totalFailed };
+      return { completed: Math.min(bothRes?.completed ?? 0, mercRes?.completed ?? 0), total: targets.length, failed: totalFailed, errors: allErrors };
     }
 
     const label =
@@ -2401,11 +2413,11 @@ export default function KingmakerPendingPage({
       } else if (failures.length) {
         setPageError(failures.slice(0, 3).join(" · "));
       }
-      return { completed, total: targets.length, failed: failures.length };
+      return { completed, total: targets.length, failed: failures.length, errors: failures };
     } catch (error) {
       setPageError(message(error));
       if (!options.suppressUi) playPublishSound("warning");
-      return { completed: 0, total: targets.length, failed: targets.length };
+      return { completed: 0, total: targets.length, failed: targets.length, errors: [message(error)] };
     } finally {
       setBusyId(null);
       setPublishProgress(null);
