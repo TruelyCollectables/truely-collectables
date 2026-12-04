@@ -7,6 +7,7 @@ import {
 } from "../../../../lib/listing-duplicate-alert";
 import { getActiveStoreId } from "../../../../lib/stores";
 import { createSupabaseServerClient } from "../../../../lib/supabase-server";
+import { isR2Configured, uploadToR2 } from "../../../../lib/r2-storage";
 import {
   INSTACOMP_JOB_IMAGE_BUCKET,
   INSTACOMP_JOB_ITEM_TABLE,
@@ -252,8 +253,6 @@ async function uploadDraftImage(params: {
     );
   }
 
-  await ensureDraftImageBucket(params.supabase);
-
   const extension = imageFileExtension(params.file);
   const storagePath = [
     "instacomp",
@@ -262,6 +261,16 @@ async function uploadDraftImage(params: {
     `${safeStoragePart(params.sku)}-${params.side}-${Date.now()}.${extension}`,
   ].join("/");
   const buffer = Buffer.from(await params.file.arrayBuffer());
+  if (isR2Configured()) {
+    return uploadToR2({
+      key: `${INSTACOMP_DRAFT_IMAGE_BUCKET}/${storagePath}`,
+      body: buffer,
+      contentType: params.file.type || "image/jpeg",
+      cacheControl: "31536000",
+    });
+  }
+
+  await ensureDraftImageBucket(params.supabase);
   const { error } = await params.supabase.storage
     .from(INSTACOMP_DRAFT_IMAGE_BUCKET)
     .upload(storagePath, buffer, {

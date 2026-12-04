@@ -36,6 +36,10 @@
     "INSTACOMP_AI_LOCAL_URL": "https://instacomp.truelycollectables.com",
     "OBBFB_GEMINI_MODEL": "gemini-3.1-flash-lite",
     "INSTACOMP_GEMINI_MODEL": "gemini-3.1-flash-lite",
-    "INSTACOMP_TEACHER_GEMINI_MODEL": "gemini-3.1-flash-lite"
+    "INSTACOMP_TEACHER_GEMINI_MODEL": "gemini-3.1-flash-lite",
+    "R2_ACCOUNT_ID": "a0a0b86ae555cf3c5a7b44ab425f27ee",
+    "R2_PRODUCT_IMAGES_BUCKET": "truely-product-images",
+    "R2_PUBLIC_BASE_URL": "https://pub-440e62de604a4115a2d8d6a77b7a7149.r2.dev",
+    "NEXT_PUBLIC_R2_PRODUCT_IMAGES_URL": "https://pub-440e62de604a4115a2d8d6a77b7a7149.r2.dev"
   }
 }

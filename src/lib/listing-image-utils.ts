@@ -98,17 +98,31 @@ export function companionBackListingImageUrl(value: unknown) {
 export function kingmakerListingBackImageUrl(value: unknown) {
   try {
     const url = new URL(cleanImageUrl(value));
-    const storage = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || "");
     const bucket = process.env.INSTACOMP_DRAFT_IMAGE_BUCKET || "tcos-product-images";
-    const prefix = `/storage/v1/object/public/${bucket}/kingmaker-listing-pairs/`;
+    const r2Base = (
+      process.env.R2_PUBLIC_BASE_URL ||
+      process.env.NEXT_PUBLIC_R2_PRODUCT_IMAGES_URL ||
+      "https://pub-440e62de604a4115a2d8d6a77b7a7149.r2.dev"
+    ).replace(/\/+$/, "");
+    const r2Origin = new URL(r2Base).origin;
+    const r2Prefix = `/${bucket}/kingmaker-listing-pairs/`;
+
+    let relative = "";
+    if (url.origin === r2Origin && url.pathname.startsWith(r2Prefix)) {
+      relative = url.pathname.slice(r2Prefix.length);
+    } else {
+      const storage = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || "");
+      const sbPrefix = `/storage/v1/object/public/${bucket}/kingmaker-listing-pairs/`;
+      if (url.origin !== storage.origin || !url.pathname.startsWith(sbPrefix)) return "";
+      relative = url.pathname.slice(sbPrefix.length);
+    }
+
     if (
       url.protocol !== "https:" ||
-      url.origin !== storage.origin ||
       url.username ||
       url.password ||
       url.search ||
-      !url.pathname.startsWith(prefix) ||
-      !/^[a-z0-9-]{1,80}\/[a-f0-9]{64}\/front\.jpg$/.test(url.pathname.slice(prefix.length))
+      !/^[a-z0-9-]{1,80}\/[a-f0-9]{64}\/front\.jpg$/.test(relative)
     ) return "";
     return companionBackListingImageUrl(url);
   } catch {

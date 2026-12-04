@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createSupabaseServerClient } from "../../../../../lib/supabase-server";
+import { isR2Configured, uploadToR2 } from "../../../../../lib/r2-storage";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -162,6 +163,18 @@ export async function POST(request: Request) {
 
     const objectPath = `${sku}/${side}.${extension}`;
     const bytes = Buffer.from(await file.arrayBuffer());
+    if (isR2Configured()) {
+      const r2Url = await uploadToR2({
+        key: `${BUCKET}/${objectPath}`,
+        body: bytes,
+        contentType: file.type,
+        cacheControl: "31536000",
+      });
+      return NextResponse.json(
+        { ok: true, sku, side, imageUrl: r2Url },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
     const { error } = await supabase.storage.from(BUCKET).upload(objectPath, bytes, {
       cacheControl: "31536000",
       contentType: file.type,

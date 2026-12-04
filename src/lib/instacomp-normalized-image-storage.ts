@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createSupabaseServerClient } from "./supabase-server";
+import { isR2Configured, uploadToR2 } from "./r2-storage";
 
 const IMAGE_BUCKET =
   process.env.INSTACOMP_DRAFT_IMAGE_BUCKET || "tcos-product-images";
@@ -76,7 +77,6 @@ async function upload(params: {
   if (!params.file.size || params.file.size > MAX_IMAGE_BYTES) {
     throw new Error(`${params.side} normalized image is empty or too large.`);
   }
-  await ensureBucket(params.supabase);
   const path = [
     safePart(params.storeId),
     "instacomp-auto-oriented",
@@ -84,10 +84,20 @@ async function upload(params: {
     `${params.side}-${Date.now()}-${randomUUID()}.${extension(params.file)}`,
   ].join("/");
   const bytes = Buffer.from(await params.file.arrayBuffer());
+  const contentType = params.file.type || "image/jpeg";
+  if (isR2Configured()) {
+    return uploadToR2({
+      key: `${IMAGE_BUCKET}/${path}`,
+      body: bytes,
+      contentType,
+      cacheControl: "31536000",
+    });
+  }
+  await ensureBucket(params.supabase);
   const { error } = await params.supabase.storage
     .from(IMAGE_BUCKET)
     .upload(path, bytes, {
-      contentType: params.file.type || "image/jpeg",
+      contentType,
       cacheControl: "31536000",
       upsert: false,
     });
@@ -116,9 +126,30 @@ export async function persistKingmakerListingPhotoPair(params: {
     throw new Error("Card front and back must be distinct photos.");
   }
   const pairHash = createHash("sha256").update(images.map(({ hash }) => hash).join("")).digest("hex");
+  const prefix = `kingmaker-listing-pairs/${safePart(params.inventoryItemId)}/${pairHash}`;
+
+  if (isR2Configured()) {
+    const urls = await Promise.all(images.map(async ({ bytes, hash }, index) => {
+      const side = index === 0 ? "front" : "back";
+      const url = await uploadToR2({
+        key: `${IMAGE_BUCKET}/${prefix}/${side}.jpg`,
+        body: bytes,
+        contentType: "image/jpeg",
+        cacheControl: "31536000",
+      });
+      const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+      if (
+        !response.ok ||
+        response.headers.get("content-type")?.split(";")[0] !== "image/jpeg" ||
+        sha256(new Uint8Array(await response.arrayBuffer())) !== hash
+      ) throw new Error(`The public card ${side} photo failed R2 read-back.`);
+      return url;
+    }));
+    return [urls[0], urls[1]];
+  }
+
   const supabase = createSupabaseServerClient({ admin: true });
   const bucket = supabase.storage.from(IMAGE_BUCKET);
-  const prefix = `kingmaker-listing-pairs/${safePart(params.inventoryItemId)}/${pairHash}`;
 
   const urls = await Promise.all(images.map(async ({ bytes, hash }, index) => {
     const side = index === 0 ? "front" : "back";

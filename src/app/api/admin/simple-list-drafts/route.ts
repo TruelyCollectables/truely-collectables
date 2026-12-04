@@ -7,6 +7,7 @@ import {
 } from "../../../../lib/instacomp-job-server";
 import { getActiveStoreId } from "../../../../lib/stores";
 import { createSupabaseServerClient } from "../../../../lib/supabase-server";
+import { isR2Configured, uploadToR2 } from "../../../../lib/r2-storage";
 import {
   inventoryEngine,
   InventoryEngineError,
@@ -186,7 +187,6 @@ async function uploadImage(params: {
     throw new InventoryEngineError("Each card photo must be 12MB or smaller.", 413);
   }
 
-  await ensureImageBucket(params.supabase);
   const path = [
     safeStoragePart(params.storeId),
     "simple-list",
@@ -194,6 +194,15 @@ async function uploadImage(params: {
     `${params.side}-${randomUUID()}.${safeFileExtension(file)}`,
   ].join("/");
   const bytes = Buffer.from(await file.arrayBuffer());
+  if (isR2Configured()) {
+    return uploadToR2({
+      key: `${IMAGE_BUCKET}/${path}`,
+      body: bytes,
+      contentType: file.type,
+      cacheControl: "31536000",
+    });
+  }
+  await ensureImageBucket(params.supabase);
   const { error } = await params.supabase.storage.from(IMAGE_BUCKET).upload(path, bytes, {
     contentType: file.type,
     upsert: false,

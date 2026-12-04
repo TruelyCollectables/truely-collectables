@@ -8,6 +8,7 @@ import {
 } from "../../../../lib/instacomp-job-server";
 import { getActiveStoreId } from "../../../../lib/stores";
 import { createSupabaseServerClient } from "../../../../lib/supabase-server";
+import { deleteFromR2, isR2Configured, parseR2ObjectKey, uploadToR2 } from "../../../../lib/r2-storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -256,13 +257,21 @@ async function rotateImage(params: {
     .jpeg({ quality: 95, chromaSubsampling: "4:4:4", mozjpeg: true })
     .toBuffer();
 
-  await ensureImageBucket(params.supabase);
   const storagePath = [
     safeStoragePart(params.storeId),
     "card-image-edits",
     safeStoragePart(params.inventoryItemId),
     `${params.side}-${Date.now()}-${randomUUID()}.jpg`,
   ].join("/");
+  if (isR2Configured()) {
+    return uploadToR2({
+      key: `${IMAGE_BUCKET}/${storagePath}`,
+      body: rotated,
+      contentType: "image/jpeg",
+      cacheControl: "31536000",
+    });
+  }
+  await ensureImageBucket(params.supabase);
   const { error } = await params.supabase.storage
     .from(IMAGE_BUCKET)
     .upload(storagePath, rotated, {
@@ -406,6 +415,15 @@ async function removeOldStorageObject(
   supabase: ReturnType<typeof createSupabaseServerClient>,
   url: string,
 ) {
+  const r2Key = parseR2ObjectKey(url);
+  if (r2Key && isR2Configured()) {
+    try {
+      await deleteFromR2([r2Key]);
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
+    }
+  }
   const object = storageObject(url);
   if (!object) return null;
   const { error } = await supabase.storage
