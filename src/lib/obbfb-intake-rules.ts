@@ -211,7 +211,7 @@ export const TC_LISTING_DISCLAIMER =
   "The photo of the card is the exact card you will get. Front and back photos are provided — please inspect all photos carefully for condition. Raw cards are not professionally graded.";
 
 export const TC_LISTING_SHIPPING_MESSAGE =
-  "Shipped fast and protected by Truely Collectables! Every card ships securely in a penny sleeve and toploader so it arrives in the exact condition it left our hands. Buy with confidence from Truely Collectables — collectors serving collectors.";
+  "Buy with confidence from Truely Collectables — a Top Seller with awesome feedback and lightning-quick shipping! Every card ships fast and protected in a penny sleeve and toploader so it arrives in the exact condition it left our hands. We've been called the 5 Star General of Collectibles — because we provide 5-Star Service, every single order!";
 
 export function buildDirectDescription(identity: DirectCardIdentity, isTcCoa = false): string {
   const title = formatDirectTitle(identity);
@@ -220,19 +220,24 @@ export function buildDirectDescription(identity: DirectCardIdentity, isTcCoa = f
     identity.isAutograph ? "Autograph" : null,
     identity.isRelic ? "Memorabilia / Relic" : null,
   ].filter(Boolean);
+  const normalizedSet = normalizeSetName(
+    identity.year && stripBase(identity.brandSet).toLowerCase().startsWith(identity.year.toLowerCase() + " ")
+      ? stripBase(identity.brandSet).slice(identity.year.length).trim()
+      : stripBase(identity.brandSet),
+    identity.manufacturer,
+  );
+  const serialOnly = printRun(identity.serialNumber);
   const details = [
     identity.player ? `- Player: ${identity.player}` : null,
-    identity.year || identity.brandSet
-      ? `- Year / Set: ${[identity.year, identity.brandSet].filter(Boolean).join(" ")}`
+    identity.year || normalizedSet
+      ? `- Year / Set: ${[identity.year, normalizedSet].filter(Boolean).join(" ")}`
       : null,
     identity.cardNumber ? `- Card #: #${identity.cardNumber}` : null,
     identity.subset ? `- Insert / Subset: ${identity.subset}` : null,
-    identity.parallel && !/^base(?: set)?$/i.test(identity.parallel)
+    identity.parallel && !/^base(?: set)?$/i.test(identity.parallel) && !/^standard$/i.test(identity.parallel)
       ? `- Parallel / Variation: ${identity.parallel}`
       : null,
-    identity.serialNumber
-      ? `- Serial Numbered: ${identity.serialNumber} (${printRun(identity.serialNumber)})`
-      : null,
+    serialOnly ? `- Serial Numbered: ${serialOnly}` : null,
     features.length ? `- Features: ${features.join(" · ")}` : null,
     identity.inscription ? `- Inscription: ${identity.inscription}` : null,
     isTcCoa ? "- COA: Truely Collectables Certificate of Authenticity (COA) included" : null,
