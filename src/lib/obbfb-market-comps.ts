@@ -165,13 +165,14 @@ export async function researchOBBFBComps(identity: DirectCardIdentity, title: st
       // different and remain excluded unless the actual accepted amount is known.
       const exact130pointRealized = source === "mac_130point_exact_sold";
       const fanaticsRealized = source === "mac_fanatics_exact_sold";
+      const ebayResearchRealized = source === "mac_ebay_product_research_sold";
       const rawEligible = Array.isArray(row.flags) && row.flags.includes("pricing eligible");
       return {
         source, title: str(row.title), url: str(row.url),
         price: Number(row.price), soldAt: str(row.soldAt),
         verified: row.sourceCategory === "sold"
-          && (rawEligible || exact130pointRealized),
-        realized: row.priceIncludesShipping === true || fanaticsRealized || exact130pointRealized,
+          && (rawEligible || exact130pointRealized || ebayResearchRealized),
+        realized: row.priceIncludesShipping === true || fanaticsRealized || exact130pointRealized || ebayResearchRealized,
       };
     });
     const priorComps = prior ? select365DayComps([prior], identity) : null;
