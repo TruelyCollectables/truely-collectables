@@ -47,10 +47,11 @@ export const printRun = (serial: unknown): string | null => {
   if (denomOnly && Number(denomOnly[1]) > 0) return `/${Number(denomOnly[1])}`;
   return null;
 };
-/** Hardcoded title rule:
+/** Hardcoded title rule (Truely Collectables standard):
+ * Format: YEAR + CARD SET (Brand/Set/Subset/Parallel) + #CARD_NUMBER + PLAYER + TAGS (RC / Auto / Patch / Relic) + /SERIAL
  * 1. Serial numbers ONLY show "/<printRun>" (e.g. "23/55" or "#344/349" -> "/55", "/349").
  * 2. Jumbo Relics / Team Logo Jumbos -> "Jumbo Patch" (never downgrade jumbo patches to generic "Relic").
- * 3. Never repeat Rookie + RC (keep RC, strip standalone Rookie; if named insert like "Rookie Gems" is present, drop redundant RC).
+ * 3. Never strip "RC" out of card numbers like "#RC-12", and never strip "Rookie" out of named inserts (e.g. "Rookie Code", "Rookie Commemorative Class").
  * 4. Never repeat Relics + Relic.
  */
 export function enforcePrintRunOnlySerialInTitle(title: string): string {
@@ -66,12 +67,10 @@ export function enforcePrintRunOnlySerialInTitle(title: string): string {
     .replace(/\bJUMBO\s+Relics?\b/gi, "Jumbo Patch")
     .replace(/\bTeam\s+Logo\s+Jumbos?\b/gi, "Team Logo Jumbo Patch");
 
-  // Deduplicate Rookie + RC
-  if (/\bRC\b/i.test(out) && /\bRookie\b/i.test(out)) {
-    const namedRookieInsert = /\bRookie\s+(?:Gems|Class|Photoshoot|Sweaters|Debut|Ticket|Introductions|Commemorative|Material|Patch|Jersey|Scripts|Roll|Rollers)\b/i.test(out);
-    if (namedRookieInsert) {
-      out = out.replace(/\bRC\b/gi, "");
-    } else {
+  // Deduplicate standalone Rookie + RC without ever touching #RC-12 or named Rookie inserts
+  if (/(?<!#)\bRC\b(?!-\d)/i.test(out) && /\bRookie\b/i.test(out)) {
+    const namedRookieInsert = /\b(?:Authentic\s+Rookies?|Shadow\s+Box\s+Rookies?|Rookie\s+(?:Gems|Class|Code|Photoshoot|Sweaters|Debut|Ticket|Introductions|Commemorative|Material|Patch|Jersey|Scripts|Roll|Rollers))\b/i.test(out);
+    if (!namedRookieInsert) {
       out = out.replace(/\bRookie\b/gi, "");
     }
   }
@@ -118,41 +117,95 @@ function stripBase(value: string | null) {
 function dedupeAdjacentWords(value: string): string {
   return value.replace(/\b([\p{L}\p{N}]+)(?:\s+\1)+\b/giu, "$1").replace(/\s+/g, " ").trim();
 }
+function normalizeSetName(rawSet: string, manufacturer: string | null): string {
+  let set = stripBase(rawSet);
+  // Normalize Upper Deck Series 1 / UD S1 -> Upper Deck (never emit standalone "Series 1")
+  if (/^(?:Upper\s+Deck\s+)?(?:Series\s*1|UD\s+S1)(?:\s+Hockey)?$/i.test(set)) {
+    return "Upper Deck";
+  }
+  set = set
+    .replace(/\bUpper\s+Deck\s+Series\s*1(?:\s+Hockey)?\b/gi, "Upper Deck")
+    .replace(/\bUD\s+S1\b/gi, "Upper Deck")
+    .replace(/^Series\s*1(?:\s+Hockey)?\b/i, "Upper Deck")
+    .replace(/\bTopps\s+Basketball\b/gi, "Topps")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (manufacturer && /^Upper\s+Deck$/i.test(manufacturer) && set && !/\b(?:Upper\s+Deck|UD)\b/i.test(set)) {
+    set = `Upper Deck ${set}`;
+  }
+  return set;
+}
+
 export function formatDirectTitle(identity: DirectCardIdentity): string {
-  // The visual reader can include the release year inside brand/set;
-  // the title already starts with year, so show it only once.
+  // Exact Truely Collectables standard:
+  // YEAR + CARD SET (Brand/Set/Subset/Parallel) + #CARD_NUMBER + PLAYER + TAGS (RC / Auto / Patch / Relic) + /SERIAL
   const originalSet = stripBase(identity.brandSet);
-  const set = identity.year && originalSet.toLowerCase().startsWith(identity.year.toLowerCase() + " ")
+  const yearTrimmedSet = identity.year && originalSet.toLowerCase().startsWith(identity.year.toLowerCase() + " ")
     ? originalSet.slice(identity.year.length).trim()
     : originalSet;
+  const set = normalizeSetName(yearTrimmedSet, identity.manufacturer);
+
   let parallel = stripBase(identity.parallel);
+  if (/^standard$/i.test(parallel)) parallel = "";
   // Panini Prizm/Select colored and finish variants retain their printed
-  // Prizm suffix even when multimodal vision returns just "Silver"/"Blue".
+  // Prizm suffix even when multimodal vision returns just "Silver"/"Blue Velocity".
   if (/\b(?:Prizm|Select)\b/i.test(set) &&
       /\b(?:silver|blue|red|pink|green|gold|black|white|orange|purple|ice|cracked|mojo|camo|wave|refractor|shimmer|disco|hyper|holo|velocity)\b/i.test(parallel) &&
       !/\bPrizms?\b/i.test(parallel)) {
     parallel += " Prizm";
   }
+
   const subset = stripBase(identity.subset);
-  const detail = [subset && !set.toLowerCase().includes(subset.toLowerCase()) ? subset : null, parallel].filter(Boolean).join(" ").trim();
-  const flags = [identity.isRookie ? "RC" : null, identity.isAutograph ? "Auto" : null, identity.isRelic ? "Relic" : null].filter(Boolean);
-  const suffix = [...flags, printRun(identity.serialNumber)].filter(Boolean).join(" ");
-  const number = identity.cardNumber ? `#${identity.cardNumber}` : "";
-  const parts = [identity.year, set, identity.player, detail, number, suffix].filter(Boolean).map(String);
-  let text = dedupeAdjacentWords(parts.join(" "));
-  // Keep the printed card number and print run; remove lower-priority phrases first.
-  if (text.length >= 80) {
-    const compact = [identity.year, set, identity.player, parallel, number, suffix].filter(Boolean).map(String);
-    text = dedupeAdjacentWords(compact.join(" "));
+  const setParts: string[] = [];
+  if (set) setParts.push(set);
+  if (subset && !set.toLowerCase().includes(subset.toLowerCase())) {
+    setParts.push(subset);
   }
-  if (text.length >= 80) {
-    const tail = [identity.player, number, parallel, suffix].filter(Boolean).join(" ");
-    const prefix = [identity.year, set].filter(Boolean).join(" ");
-    const remaining = 79 - tail.length - 1;
-    text = remaining > 8 ? `${prefix.slice(0, remaining).trimEnd()} ${tail}` : `${tail.slice(0, 79 - suffix.length - 1).trimEnd()} ${suffix}`;
+  if (parallel && !setParts.join(" ").toLowerCase().includes(parallel.toLowerCase())) {
+    setParts.push(parallel);
+  }
+  const fullSet = dedupeAdjacentWords(setParts.join(" "));
+
+  const isPatch = Boolean(identity.relicEvidence && /\bpatch\b/i.test(identity.relicEvidence));
+  const isJumbo = Boolean(identity.relicEvidence && /\bjumbo\b/i.test(identity.relicEvidence));
+  const flags: string[] = [];
+  if (identity.isRookie) flags.push("RC");
+  if (identity.isAutograph && isJumbo) flags.push("Auto Jumbo Patch");
+  else if (identity.isAutograph && isPatch) flags.push("Auto Patch");
+  else if (identity.isAutograph && identity.isRelic) flags.push("Auto Relic");
+  else if (identity.isAutograph) flags.push("Auto");
+  else if (isJumbo) flags.push("Jumbo Patch");
+  else if (isPatch) flags.push("Patch");
+  else if (identity.isRelic) flags.push("Relic");
+
+  const serial = printRun(identity.serialNumber);
+  const number = identity.cardNumber ? `#${identity.cardNumber}` : "";
+
+  const assemble = (setLabel: string) => {
+    const parts = [identity.year, setLabel, number, identity.player, ...flags, serial].filter(Boolean).map(String);
+    return dedupeAdjacentWords(parts.join(" "));
+  };
+
+  let text = assemble(fullSet);
+  // Keep exact order & never drop #cardNumber, player, tags, or /serial when enforcing eBay's 80-char limit.
+  if (text.length > 80 && fullSet.startsWith("Upper Deck ")) {
+    text = assemble(`UD ${fullSet.slice("Upper Deck ".length)}`);
+  }
+  if (text.length > 80 && /\bAuthentic\s+Rookies\b/i.test(text)) {
+    text = text.replace(/\bAuthentic\s+Rookies\b/gi, "Rookies");
+  }
+  if (text.length > 80) {
+    const compactSet = [set, parallel].filter(Boolean).join(" ").trim();
+    text = assemble(compactSet.startsWith("Upper Deck ") ? `UD ${compactSet.slice("Upper Deck ".length)}` : compactSet);
+  }
+  if (text.length > 80) {
+    const tail = [number, identity.player, ...flags, serial].filter(Boolean).join(" ");
+    const prefix = [identity.year, fullSet].filter(Boolean).join(" ");
+    const remaining = 80 - tail.length - 1;
+    text = remaining > 8 ? `${prefix.slice(0, remaining).trimEnd()} ${tail}` : `${tail.slice(0, 80 - (serial ? serial.length + 1 : 0)).trimEnd()} ${serial || ""}`.trim();
     text = dedupeAdjacentWords(text);
   }
-  return enforcePrintRunOnlySerialInTitle(text).slice(0, 79).trim();
+  return enforcePrintRunOnlySerialInTitle(text).slice(0, 80).trim();
 }
 export const TC_LISTING_DISCLAIMER =
   "The photo of the card is the exact card you will get. Front and back photos are provided — please inspect all photos carefully for condition. Raw cards are not professionally graded.";
