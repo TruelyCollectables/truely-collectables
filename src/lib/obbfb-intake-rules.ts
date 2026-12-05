@@ -303,8 +303,15 @@ export function marketVariantMismatch(title: string, identity: DirectCardIdentit
     return "multi_card_or_variant_listing";
   }
   const variantMarkers = /\b(?:outburst|speckle|ud exclusives|high gloss|clear cut|black (?:and )?white|wnba logo|logo prizm|image variation|rookie variation|variation|snakes?kin|silver|green|red|blue|purple|pink|orange|gold|black|white|ice|velocity|seismic|wave|shimmer|flash|mojo|pandora|refractor|holo|hyper|scope|disco|choice|sparkle|cracked|checkerboard|mosaic|pulsar|swirl|lattice|cherry blossom|lotus flower|premium box set)\b/gi;
-  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const finish = normalize(identity.parallel || "");
+  const normalize = (value: string) =>
+    value
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  const rawFinish = normalize(identity.parallel || "");
+  const finish = rawFinish || (identity.subset || identity.brandSet ? "base" : "");
   if (!finish) return "target_parallel_unverified";
   const isChrome = /\bchrome\b/.test(normalize(identity.brandSet || "")) &&
     /\btopps\b/.test(normalize([identity.manufacturer, identity.brandSet].join(" ")));
