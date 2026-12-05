@@ -554,7 +554,7 @@ export async function identifyOBBFBVision(front: File, back: File, scanId?: stri
             notes: [safeDetail, identity.notes].filter(Boolean).join(" ").slice(0, 500) };
         }
       }
-      if (identitySufficient(identity) && !identity.parallel) {
+      if (identitySufficient(identity) && !identity.parallel && !identity.subset) {
         identity.confidence = 0.69;
       }
       return { ...identified, identity, frontNormalized, backNormalized, source: "direct_front_back_multimodal_vision" };

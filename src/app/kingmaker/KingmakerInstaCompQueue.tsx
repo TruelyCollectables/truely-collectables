@@ -86,7 +86,8 @@ type QueueCard = {
 };
 
 
-const CONCURRENCY = 1;
+const CONCURRENCY = 4;
+const COMP_CONCURRENCY = 3;
 
 function numberFrom(value: unknown): number | null {
   const parsed = Number(value);
@@ -185,8 +186,23 @@ export default function KingmakerInstaCompQueue() {
   // batches already use concurrency=1, but two overlapping drops used to create
   // two independent queues and therefore two simultaneous Mac scans.
   const queueTailRef = useRef<Promise<void>>(Promise.resolve());
-  const compTailRef = useRef<Promise<void>>(Promise.resolve());
+  const compActiveCountRef = useRef(0);
+  const compWaitersRef = useRef<Array<() => void>>([]);
   const archiveTailRef = useRef<Promise<void>>(Promise.resolve());
+
+  async function runWithCompSlot(task: () => Promise<void>) {
+    if (compActiveCountRef.current >= COMP_CONCURRENCY) {
+      await new Promise<void>((resolve) => compWaitersRef.current.push(resolve));
+    }
+    compActiveCountRef.current += 1;
+    try {
+      await task();
+    } finally {
+      compActiveCountRef.current -= 1;
+      const next = compWaitersRef.current.shift();
+      if (next) next();
+    }
+  }
 
   const totals = useMemo(
     () => ({
@@ -319,7 +335,7 @@ export default function KingmakerInstaCompQueue() {
       }
       const checkpoint = { ...archived.result, ...result };
       patch(card.id, { status: "working", processingStage: "Waiting for sold comps", result: checkpoint });
-      compTailRef.current = compTailRef.current.then(async () => {
+      void runWithCompSlot(async () => {
         patch(card.id, { processingStage: "Finding sold comps" });
         const comps = await submitIntake(archived, scanId, "comps");
         finish(comps.response, { ...checkpoint, ...comps.result });
@@ -334,8 +350,11 @@ export default function KingmakerInstaCompQueue() {
       runInstaCompBatchQueue({ items: queue, concurrency: CONCURRENCY, worker: archiveCard }));
     archiveTailRef.current = archived.then(() => undefined, () => undefined);
     const next = queueTailRef.current.catch(() => undefined).then(async () => {
-      for (const outcome of await archived) {
-        if (outcome.status === "fulfilled" && outcome.value.status !== "error") await processCard(outcome.value);
+      const ready = (await archived)
+        .filter((outcome) => outcome.status === "fulfilled" && outcome.value.status !== "error")
+        .map((outcome) => (outcome as { status: "fulfilled"; value: QueueCard }).value);
+      if (ready.length) {
+        await runInstaCompBatchQueue({ items: ready, concurrency: CONCURRENCY, worker: processCard });
       }
     });
     queueTailRef.current = next;
