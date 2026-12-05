@@ -152,12 +152,16 @@ function statusText(card: QueueCard) {
     return "0 Comps — Seller Price Required";
   }
   if (card.status === "pending") return suggestedPrice(card.result) ? "Identified & comped — ready to price" : "Identity saved — pricing queued";
-  if (card.result?.photosArchived) return "Photos archived · inventory save held";
   if (card.result?.code === "DUPLICATE_RECOVERABLE") return "Existing draft · saved-photo retry available";
   if (card.status === "review" && card.result?.resumedExisting)
     return "Existing scan resumed — saved for review";
   if (card.status === "review" && card.result?.code?.startsWith("DUPLICATE"))
     return "Already in inventory — no duplicate created";
+  if (card.status === "review" && card.result?.inventoryItemId)
+    return card.result?.pricing?.status === "comped"
+      ? "Saved to Resale Pending · comped — quick check needed"
+      : "Saved to Resale Pending — review required";
+  if (card.result?.photosArchived) return "Photos archived · inventory save held";
   if (card.status === "review") return "Saved to Pending — review required";
   return "Stopped safely";
 }

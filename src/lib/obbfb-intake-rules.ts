@@ -127,9 +127,15 @@ function normalizeSetName(rawSet: string, manufacturer: string | null): string {
     .replace(/\bUpper\s+Deck\s+Series\s*1(?:\s+Hockey)?\b/gi, "Upper Deck")
     .replace(/\bUD\s+S1\b/gi, "Upper Deck")
     .replace(/^Series\s*1(?:\s+Hockey)?\b/i, "Upper Deck")
+    .replace(/\b(?:Panini\s+)?WNBA\s+Prizm(?:\s+Basketball)?\b/gi, "Panini Prizm WNBA")
+    .replace(/\b(?:Panini\s+)?Prizm\s+WNBA(?:\s+Basketball)?\b/gi, "Panini Prizm WNBA")
+    .replace(/\bAllure\s+Hockey\b/gi, "Allure")
     .replace(/\bTopps\s+Basketball\b/gi, "Topps")
     .replace(/\s+/g, " ")
     .trim();
+  if (manufacturer && /^Panini$/i.test(manufacturer) && set && !/\bPanini\b/i.test(set)) {
+    set = `Panini ${set}`;
+  }
   if (manufacturer && /^Upper\s+Deck$/i.test(manufacturer) && set && !/\b(?:Upper\s+Deck|UD)\b/i.test(set)) {
     set = `Upper Deck ${set}`;
   }
