@@ -81,7 +81,7 @@ export function parseOBBFBVisionJson(raw: string, printedHockeySeason: string | 
   const printed = typeof fields.printedReleaseYear === "string" ? fields.printedReleaseYear.trim() : "";
   const copyright = typeof fields.copyrightYear === "string" ? fields.copyrightYear.trim() : "";
   const quotedProductYears = [...new Set(Array.from((identity.notes || "").matchAll(
-    /["'“‘]((?:19|20)\d{2}(?:[-–]\d{2,4})?)\s+(?=panini|topps|upper deck|bowman|fleer)/gi,
+    /["'“‘]((?:19|20)\d{2}(?:[-–]\d{2,4})?)\s+(?=panini|topps|upper deck|bowman|fleer|allure|prizm|select|donruss|optic|mosaic|chrome|sp\s+authentic|o-pee-chee)/gi,
   ), match => match[1].replace("–", "-")))];
   const quotedCopyrightYears = [...new Set(Array.from((identity.notes || "").matchAll(
     /©\s*((?:19|20)\d{2})\b/g,
