@@ -311,7 +311,7 @@ export function marketVariantMismatch(title: string, identity: DirectCardIdentit
       .replace(/[^a-z0-9]+/g, " ")
       .trim();
   const rawFinish = normalize(identity.parallel || "");
-  const finish = rawFinish || (identity.subset || identity.brandSet ? "base" : "");
+  const finish = rawFinish || (identity.subset ? "base" : "");
   if (!finish) return "target_parallel_unverified";
   const isChrome = /\bchrome\b/.test(normalize(identity.brandSet || "")) &&
     /\btopps\b/.test(normalize([identity.manufacturer, identity.brandSet].join(" ")));
