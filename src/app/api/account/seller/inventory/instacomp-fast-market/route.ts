@@ -298,7 +298,7 @@ async function macSoldOnly(params: {
       max_active: 30,
     }),
     cache: "no-store",
-    signal: AbortSignal.timeout(45_000),
+    signal: AbortSignal.timeout(80_000),
   });
   const payload = (await response.json().catch(() => ({}))) as JsonRecord;
   if (!response.ok || payload.ok !== true) {
