@@ -1956,10 +1956,12 @@ export default function KingmakerPendingPage({
         throw new Error(data.error || "InstaComp pricing failed.");
       }
       const suggestion = Number(data.suggestedPrice || 0);
+      const soldCnt = Number(data.reliableSoldCompCount || 0);
+      const actvCnt = Number(data.activePricingEvidenceCount || 0);
       setNotice(
         suggestion > 0
-          ? `${card.title}: InstaComp ${money(suggestion)} from ${Number(data.reliableSoldCompCount || 0)} exact eBay sold comp${Number(data.reliableSoldCompCount || 0) === 1 ? "" : "s"}${data.activeSearchSkipped === true ? " · active search skipped" : " · official eBay active checked"}${data.draftPriceSaved === true ? ` · draft price saved${Number(data.priceUpdatedCount || 0) > 1 ? ` across ${data.priceUpdatedCount} exact copies` : ""}` : " · existing draft price preserved"}.`
-          : `${card.title}: no pricing-eligible exact eBay sold comp passed; seller pricing is required.`,
+          ? `${card.title}: InstaComp ${money(suggestion)} (${soldCnt > 0 ? `${soldCnt} exact sold comp${soldCnt === 1 ? "" : "s"}` : `${actvCnt || "live"} active eBay competition`})${data.draftPriceSaved === true ? ` · draft price saved${Number(data.priceUpdatedCount || 0) > 1 ? ` across ${data.priceUpdatedCount} exact copies` : ""}` : " · existing draft price preserved"}.`
+          : `${card.title}: ${data.pricingReason || "no exact eBay sold or active competition comps matched; check year/set/card # or enter seller price."}`,
       );
       await load(queue || queueFromLocation());
     } catch (error) {

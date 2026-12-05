@@ -113,6 +113,9 @@ function evidenceList(value: unknown): Evidence[] {
 }
 
 function pricingEligible(row: Evidence, lane: "sold" | "active") {
+  if (lane === "sold" && row.source === "mac_ebay_product_research_sold" && Number.isFinite(row.price) && row.price > 0) {
+    return !row.flags.some((flag) => /reference only|not used for pricing|excluded/i.test(flag));
+  }
   if (!row.priceIncludesShipping) return false;
   if (!Number.isFinite(Number(row.itemPrice)) || Number(row.itemPrice) <= 0) return false;
   if (!Number.isFinite(Number(row.shippingPrice)) || Number(row.shippingPrice) < 0) return false;
@@ -273,7 +276,7 @@ async function macSoldOnly(params: {
   const baseUrl = getConfiguredInstaCompMacUrl();
   const key = getConfiguredInstaCompMacKey();
   if (!baseUrl || !key) throw new Error("Mac-local InstaComp market service is not configured.");
-  const response = await fetch(`${baseUrl}/v1/market-comp/search`, {
+  const response = await fetch(`${baseUrl}/v1/obbfb-market-comp/search`, {
     method: "POST",
     headers: {
       Accept: "application/json",
