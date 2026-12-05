@@ -146,6 +146,8 @@ function cleanPart(value: string | null | undefined) {
   if (!value) return "";
 
   return value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/\s+/g, " ")
     .replace(/[^\w\s#./&+-]/g, "")
     .trim();
