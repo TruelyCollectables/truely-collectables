@@ -37,6 +37,26 @@ export function parseR2ObjectKey(url: string): string | null {
   return null;
 }
 
+const LEGACY_SUPABASE_STORAGE_PATH = "/storage/v1/object/public/";
+
+export function rewriteLegacySupabaseImageUrl(url: string | null | undefined): string | null {
+  const trimmed = String(url || "").trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.hostname.endsWith(".supabase.co") &&
+      parsed.pathname.startsWith(LEGACY_SUPABASE_STORAGE_PATH)
+    ) {
+      const rest = parsed.pathname.slice(LEGACY_SUPABASE_STORAGE_PATH.length).replace(/^\/+/, "");
+      return rest ? `${DEFAULT_R2_PUBLIC_BASE_URL}/${rest}` : trimmed;
+    }
+  } catch {
+    return trimmed;
+  }
+  return trimmed;
+}
+
 function sha256Hex(data: Buffer | Uint8Array | string) {
   return createHash("sha256").update(data).digest("hex");
 }

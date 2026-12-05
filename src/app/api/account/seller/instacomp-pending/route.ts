@@ -40,6 +40,7 @@ import {
 } from "../../../../../lib/dual-marketplace-pricing";
 import { buildKingmakerListingReadiness } from "../../../../../lib/kingmaker-listing-readiness";
 import { kingmakerPendingDisplayTitle } from "../../../../../lib/kingmaker-redo-display-title";
+import { rewriteLegacySupabaseImageUrl } from "../../../../../lib/r2-storage";
 
 export const dynamic = "force-dynamic";
 
@@ -1269,11 +1270,11 @@ export async function GET(request: Request) {
       const displayFrontUrl =
         rawFrontUrl && rawFrontUrl.startsWith("/Volumes/")
           ? `/api/kingmaker/scan-image?inventoryItemId=${encodeURIComponent(String(row.id))}&side=front`
-          : rawFrontUrl;
+          : rewriteLegacySupabaseImageUrl(rawFrontUrl);
       const displayBackUrl =
         rawBackUrl && rawBackUrl.startsWith("/Volumes/")
           ? `/api/kingmaker/scan-image?inventoryItemId=${encodeURIComponent(String(row.id))}&side=back`
-          : rawBackUrl;
+          : rewriteLegacySupabaseImageUrl(rawBackUrl);
       const rawTitle = textValue(row.title);
       const manualListingTitle =
         instaComp.manualListingTitleLocked === true

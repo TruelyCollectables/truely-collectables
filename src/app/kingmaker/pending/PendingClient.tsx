@@ -1801,7 +1801,13 @@ export default function KingmakerPendingPage({
       if (!session?.access_token) throw new Error("Seller login is required.");
 
       const loadImageFile = async (url: string, name: string) => {
-        const imageResponse = await fetch(url, { cache: "no-store" });
+        const fetchUrl = /^https?:\/\//i.test(url)
+          ? `/api/kingmaker/scan-image?url=${encodeURIComponent(url)}`
+          : url;
+        const imageResponse = await fetch(fetchUrl, {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: "no-store",
+        });
         if (!imageResponse.ok) throw new Error(`Stored image returned HTTP ${imageResponse.status}.`);
         const blob = await imageResponse.blob();
         if (!blob.type.startsWith("image/")) throw new Error("Stored card image did not return image bytes.");
