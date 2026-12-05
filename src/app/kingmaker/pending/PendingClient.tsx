@@ -642,6 +642,7 @@ const COMP_ADJUSTMENTS = [-25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25] as const
 const BULK_PRICE_CONCURRENCY = 5;
 const MARKET_PRICE_CONCURRENCY = 3;
 const AUTO_MARKET_BATCH_SIZE = 3;
+const PUBLISH_CONCURRENCY = 4;
 
 async function runWithConcurrency<T>(
   items: T[],
@@ -2303,7 +2304,8 @@ export default function KingmakerPendingPage({
       let mercariCompleted = 0;
       let processed = 0;
       const failures: string[] = [];
-      for (const card of targets) {
+      const publishConcurrency = action === "publish-mercari" ? 1 : PUBLISH_CONCURRENCY;
+      await runWithConcurrency(targets, publishConcurrency, async (card) => {
         setPublishProgress({
           done: processed,
           total: targets.length,
@@ -2397,7 +2399,7 @@ export default function KingmakerPendingPage({
           channelLabel: label,
           currentTitle: card.title,
         });
-      }
+      });
       const channelSummary =
         action === "publish-website"
           ? `Website ${websiteCompleted}/${targets.length}`
