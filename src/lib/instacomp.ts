@@ -199,10 +199,11 @@ function normalizeCardNumber(value: string | null | undefined) {
 }
 
 function stripSeasonRanges(value: string) {
-  return String(value || "").replace(
-    /\b(?:19|20)\d{2}\s*[-/]\s*\d{2,4}\b/g,
-    " ",
-  );
+  return String(value || "")
+    .replace(/\b(?:19|20)\d{2}\s*[-/]\s*\d{2,4}\b/g, " ")
+    .replace(/\b(1[5-9]|2[0-9])\s*[-/]\s*(\d{2})\b/g, (full, s, e) =>
+      Number(e) === (Number(s) + 1) % 100 ? " " : full,
+    );
 }
 
 function canonicalSeason(value: string | null | undefined) {
@@ -224,11 +225,12 @@ function titleHasYear(title: string, value: string | null | undefined) {
   const seasonMatch = target.match(/^((?:19|20)\d{2})-((?:19|20)\d{2})$/);
   if (seasonMatch) {
     const startYear = seasonMatch[1];
+    const startShort = startYear.slice(-2);
     const endFull = seasonMatch[2];
     const endShort = endFull.slice(-2);
     if (
       new RegExp(
-        `(?:^|[^0-9])${startYear}\\s*[-/]\\s*(?:${endShort}|${endFull})(?:$|[^0-9])`,
+        `(?:^|[^0-9])(?:${startYear}|${startShort})\\s*[-/]\\s*(?:${endShort}|${endFull})(?:$|[^0-9])`,
       ).test(normalizedTitle)
     ) {
       return true;
@@ -600,6 +602,10 @@ export function buildInstaCompQueries(ai: InstaCompAiResult) {
   ].filter(Boolean);
 
   const primary = primaryParts.join(" ").replace(/\s+/g, " ").trim();
+  const compactSetName = cleanPart(ai.setName)
+    .replace(/\b(?:hockey|basketball|football|baseball|soccer)\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
   const backupQueries = [
     [
@@ -614,6 +620,22 @@ export function buildInstaCompQueries(ai: InstaCompAiResult) {
       .filter(Boolean)
       .join(" ")
       .trim(),
+
+    compactSetName && compactSetName !== cleanPart(ai.setName)
+      ? [
+          gradePart,
+          cleanPart(ai.year),
+          cleanPart(ai.brand),
+          compactSetName,
+          cleanPart(ai.player),
+          ai.cardNumber ? `#${cleanPart(ai.cardNumber).replace(/^#/, "")}` : "",
+          parallelPart,
+          serialRun,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .trim()
+      : "",
 
     [
       gradePart,
