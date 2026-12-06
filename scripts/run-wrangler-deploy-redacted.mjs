@@ -238,10 +238,18 @@ const combinedOutput = `${result.stdout || ""}\n${result.stderr || ""}`;
 const versionMatch = combinedOutput.match(/^Current Version ID:\s+([A-Za-z0-9-]+)\s*$/m);
 
 if (result.status !== 0) {
+  const safeErrorLines = combinedOutput
+    .split(/\r?\n/)
+    .filter((line) => /\[ERROR\]|✘|code:\s*\d+/i.test(line))
+    .filter((line) => !/(?:api[_-]?key|token|secret|password|credential|authorization)/i.test(line))
+    .slice(0, 10);
   console.error(
     `${label} deployment failed with exit code ${result.status ?? "unknown"}. ` +
       "Raw Wrangler stdout/stderr was intentionally withheld because Wrangler can print remote Worker variable values in configuration diffs.",
   );
+  if (safeErrorLines.length) {
+    console.error("Sanitized Wrangler error summary:\n" + safeErrorLines.join("\n"));
+  }
   process.exit(result.status || 1);
 }
 
