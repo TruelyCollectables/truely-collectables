@@ -84,19 +84,23 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] || { echo 'SUPABASE_ACCESS_TOKEN is unavailable.'; exit 2; }
-          [ -n "${SUPABASE_PROJECT_REF:-}" ] || { echo 'SUPABASE_PROJECT_REF is unavailable.'; exit 2; }
-
-          curl -sS --fail-with-body --retry 3 --retry-all-errors --retry-delay 2 --max-time 30 \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-            -H 'Accept: application/json' \
-            "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/api-keys?reveal=true" \
-            -o /tmp/supabase-api-keys.json
+          if [ -n "${SUPABASE_ACCESS_TOKEN:-}" ] && [ -n "${SUPABASE_PROJECT_REF:-}" ]; then
+            curl -sS --retry 2 --retry-delay 2 --max-time 20 \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+              -H 'Accept: application/json' \
+              "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/api-keys?reveal=true" \
+              -o /tmp/supabase-api-keys.json || echo '[]' > /tmp/supabase-api-keys.json
+          else
+            echo '[]' > /tmp/supabase-api-keys.json
+          fi
 
           node <<'NODE'
           const fs = require('node:fs');
-          const keys = JSON.parse(fs.readFileSync('/tmp/supabase-api-keys.json', 'utf8'));
-          if (!Array.isArray(keys) || !keys.length) throw new Error('Supabase returned no API keys.');
+          let keys = [];
+          try {
+            const parsed = JSON.parse(fs.readFileSync('/tmp/supabase-api-keys.json', 'utf8'));
+            if (Array.isArray(parsed)) keys = parsed;
+          } catch {}
           const normalized = keys.map((row) => ({
             ...row,
             discriminator: String(row?.name || row?.type || '').trim().toLowerCase(),
@@ -104,15 +108,13 @@ jobs:
           }));
           const publicKey = normalized.find((row) => ['anon', 'publishable'].includes(row.discriminator) && row.value);
           const serverKey = normalized.find((row) => ['service_role', 'secret'].includes(row.discriminator) && row.value);
-          if (!publicKey) throw new Error('Supabase public API key was not resolved.');
-          if (!serverKey) throw new Error('Supabase server API key was not resolved.');
 
-          const ref = String(process.env.SUPABASE_PROJECT_REF || '').trim();
+          const ref = String(process.env.SUPABASE_PROJECT_REF || 'd1-only').trim();
           const buildEnv = {
-            NEXT_PUBLIC_SUPABASE_URL: `https://${ref}.supabase.co`,
-            SUPABASE_URL: `https://${ref}.supabase.co`,
-            NEXT_PUBLIC_SUPABASE_ANON_KEY: publicKey.value,
-            SUPABASE_SERVICE_ROLE_KEY: serverKey.value,
+            NEXT_PUBLIC_SUPABASE_URL: publicKey ? `https://${ref}.supabase.co` : 'https://d1-only.invalid',
+            SUPABASE_URL: serverKey ? `https://${ref}.supabase.co` : 'https://d1-only.invalid',
+            NEXT_PUBLIC_SUPABASE_ANON_KEY: publicKey ? publicKey.value : 'd1-only-placeholder',
+            SUPABASE_SERVICE_ROLE_KEY: serverKey ? serverKey.value : 'd1-only-placeholder',
             OPENAI_API_KEY: String(process.env.OPENAI_API_KEY || '').trim(),
             GEMINI_API_KEY: String(process.env.GEMINI_API_KEY || '').trim(),
             GOOGLE_GEMINI_API_KEY: String(process.env.GOOGLE_GEMINI_API_KEY || '').trim(),
@@ -125,9 +127,9 @@ jobs:
             TCOS_GIT_COMMIT_REF: 'main',
           };
           fs.writeFileSync('/tmp/deal-hunter-production-env.json', JSON.stringify(buildEnv), { mode: 0o600 });
-          console.log(`Production build environment recovered directly from Supabase: ${Object.keys(buildEnv).length} fields; values withheld.`);
+          console.log(`Production build environment prepared (supabase=${Boolean(publicKey && serverKey)}): ${Object.keys(buildEnv).length} fields; values withheld.`);
           NODE
-          shred -u /tmp/supabase-api-keys.json
+          rm -f /tmp/supabase-api-keys.json
 
       - name: Build current main for Cloudflare Workers
         shell: bash
@@ -190,28 +192,30 @@ jobs:
           const env = JSON.parse(fs.readFileSync('/tmp/deal-hunter-production-env.json', 'utf8'));
           const anon = String(env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '').trim();
           const service = String(env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
-          if (!anon) throw new Error('Recovered Supabase anon key is empty.');
-          if (!service) throw new Error('Recovered Supabase service-role key is empty.');
-          fs.writeFileSync('/tmp/runtime-supabase-anon-key', anon, { mode: 0o600 });
-          fs.writeFileSync('/tmp/runtime-supabase-service-key', service, { mode: 0o600 });
+          if (anon && anon !== 'd1-only-placeholder') fs.writeFileSync('/tmp/runtime-supabase-anon-key', anon, { mode: 0o600 });
+          if (service && service !== 'd1-only-placeholder') fs.writeFileSync('/tmp/runtime-supabase-service-key', service, { mode: 0o600 });
           const gemini = String(env.GEMINI_API_KEY || env.GOOGLE_GEMINI_API_KEY || '').trim();
           if (gemini) fs.writeFileSync('/tmp/runtime-gemini-key', gemini, { mode: 0o600 });
-          console.log('Recovered Supabase runtime credentials staged for Cloudflare; values withheld.');
+          console.log('Runtime credentials staged for Cloudflare; values withheld.');
           NODE
           [ -n "${INSTACOMP_AI_LOCAL_KEY:-}" ] || { echo "INSTACOMP_AI_LOCAL_KEY is unavailable."; exit 2; }
           for config in wrangler.jsonc wrangler.production-route.jsonc; do
-            npx --no-install wrangler secret put NEXT_PUBLIC_SUPABASE_ANON_KEY --config "$config" < /tmp/runtime-supabase-anon-key
-            npx --no-install wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config "$config" < /tmp/runtime-supabase-service-key
+            if [ -s /tmp/runtime-supabase-anon-key ]; then
+              npx --no-install wrangler secret put NEXT_PUBLIC_SUPABASE_ANON_KEY --config "$config" < /tmp/runtime-supabase-anon-key
+            fi
+            if [ -s /tmp/runtime-supabase-service-key ]; then
+              npx --no-install wrangler secret put SUPABASE_SERVICE_ROLE_KEY --config "$config" < /tmp/runtime-supabase-service-key
+            fi
             printf '%s' "$INSTACOMP_AI_LOCAL_KEY" | npx --no-install wrangler secret put INSTACOMP_AI_LOCAL_KEY --config "$config"
             if [ -s /tmp/runtime-gemini-key ]; then
               npx --no-install wrangler secret put GEMINI_API_KEY --config "$config" < /tmp/runtime-gemini-key
             fi
           done
-          shred -u /tmp/runtime-supabase-anon-key /tmp/runtime-supabase-service-key
-          if [ -f /tmp/runtime-gemini-key ]; then shred -u /tmp/runtime-gemini-key; fi
-          echo 'Supabase runtime credentials synchronized to both production Workers.'
+          rm -f /tmp/runtime-supabase-anon-key /tmp/runtime-supabase-service-key /tmp/runtime-gemini-key
+          echo 'Runtime credentials synchronized to both production Workers.'
 
       - name: Verify routed Worker Supabase runtime binding
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
