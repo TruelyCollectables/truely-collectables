@@ -506,7 +506,7 @@ export class InventoryEngine {
     const available = this.mapProductsWithInventory(products ?? [], inventoryItems ?? [])
       .filter(
         (item) =>
-          item.inventoryItemId &&
+          (item.inventoryItemId || isD1ProductId(item.legacyProductId)) &&
           item.imageUrl &&
           item.quantity > 0 &&
           item.status === "active",
