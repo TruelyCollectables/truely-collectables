@@ -72,6 +72,39 @@ export async function ensureStorefrontD1Schema(db: D1Database): Promise<void> {
           `CREATE INDEX IF NOT EXISTS idx_products_store_status ON products(store_id, listing_status, archived_at)`,
         )
         .run();
+      await db
+        .prepare(
+          `CREATE TABLE IF NOT EXISTS d1_orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            store_id TEXT NOT NULL,
+            stripe_session_id TEXT NOT NULL UNIQUE,
+            stripe_payment_intent_id TEXT,
+            customer_email TEXT,
+            customer_name TEXT,
+            shipping_method TEXT,
+            shipping_cents INTEGER NOT NULL DEFAULT 0,
+            subtotal_cents INTEGER NOT NULL DEFAULT 0,
+            total_cents INTEGER NOT NULL DEFAULT 0,
+            currency TEXT NOT NULL DEFAULT 'usd',
+            payment_status TEXT NOT NULL DEFAULT 'paid',
+            fulfillment_status TEXT NOT NULL DEFAULT 'unfulfilled',
+            shipping_address_json TEXT,
+            items_json TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          )`,
+        )
+        .run();
+      await db
+        .prepare(
+          `CREATE TABLE IF NOT EXISTS d1_webhook_events (
+            event_id TEXT PRIMARY KEY,
+            event_type TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'processed',
+            created_at TEXT NOT NULL
+          )`,
+        )
+        .run();
       // Seed AUTOINCREMENT sequence at 1,000,000 so D1 IDs never collide with Supabase IDs (< 1,000,000).
       const seq = await db
         .prepare(`SELECT seq FROM sqlite_sequence WHERE name = 'products'`)
@@ -269,3 +302,95 @@ export async function d1UpdateProduct(
   if (!row) throw new Error(`Cloudflare D1 product ${productId} not found after update.`);
   return row as unknown as StorefrontProductRow;
 }
+
+export async function d1ClaimWebhookEvent(
+  eventId: string,
+  eventType: string,
+): Promise<boolean> {
+  const db = await getStorefrontD1();
+  if (!db) return false;
+  await ensureStorefrontD1Schema(db);
+  const existing = await db
+    .prepare(`SELECT event_id FROM d1_webhook_events WHERE event_id = ? LIMIT 1`)
+    .bind(eventId)
+    .first<{ event_id: string }>();
+  if (existing) return false;
+  await db
+    .prepare(
+      `INSERT OR IGNORE INTO d1_webhook_events (event_id, event_type, status, created_at) VALUES (?, ?, 'processing', ?)`,
+    )
+    .bind(eventId, eventType, new Date().toISOString())
+    .run();
+  return true;
+}
+
+export async function d1FinalizeOrder(input: {
+  storeId: string;
+  stripeSessionId: string;
+  stripePaymentIntentId?: string | null;
+  customerEmail?: string | null;
+  customerName?: string | null;
+  shippingMethod?: string | null;
+  shippingCents: number;
+  subtotalCents: number;
+  totalCents: number;
+  currency?: string;
+  shippingAddress?: unknown;
+  items: Array<{ id: number; qty: number; title?: string; price?: number }>;
+}): Promise<{ orderId: number; decremented: number }> {
+  const db = await getStorefrontD1();
+  if (!db) throw new Error("STOREFRONT_D1 binding is not configured.");
+  await ensureStorefrontD1Schema(db);
+  const now = new Date().toISOString();
+
+  const existing = await db
+    .prepare(`SELECT id FROM d1_orders WHERE stripe_session_id = ? LIMIT 1`)
+    .bind(input.stripeSessionId)
+    .first<{ id: number }>();
+  if (existing) {
+    return { orderId: Number(existing.id), decremented: 0 };
+  }
+
+  const ins = await db
+    .prepare(
+      `INSERT INTO d1_orders (
+        store_id, stripe_session_id, stripe_payment_intent_id, customer_email,
+        customer_name, shipping_method, shipping_cents, subtotal_cents, total_cents,
+        currency, payment_status, fulfillment_status, shipping_address_json,
+        items_json, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'paid', 'unfulfilled', ?, ?, ?, ?)`,
+    )
+    .bind(
+      input.storeId,
+      input.stripeSessionId,
+      input.stripePaymentIntentId || null,
+      input.customerEmail || null,
+      input.customerName || null,
+      input.shippingMethod || null,
+      Math.max(0, Math.round(input.shippingCents)),
+      Math.max(0, Math.round(input.subtotalCents)),
+      Math.max(0, Math.round(input.totalCents)),
+      input.currency || "usd",
+      input.shippingAddress ? JSON.stringify(input.shippingAddress) : null,
+      JSON.stringify(input.items),
+      now,
+      now,
+    )
+    .run();
+
+  let decremented = 0;
+  for (const item of input.items) {
+    const prod = await d1GetProductById(input.storeId, item.id);
+    if (!prod) continue;
+    const curQty = Number(prod.quantity || 0);
+    const nextQty = Math.max(0, curQty - Math.max(1, Math.floor(item.qty || 1)));
+    await d1UpdateProduct(input.storeId, item.id, {
+      quantity: nextQty,
+      listing_status: nextQty > 0 ? "live" : "sold",
+    });
+    decremented += 1;
+  }
+
+  return { orderId: Number(ins.meta?.last_row_id || 0), decremented };
+}
+

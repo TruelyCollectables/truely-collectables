@@ -63,6 +63,7 @@ import {
   normalizePromotionEmail,
 } from "../../../lib/store-promotions";
 import { loadLiveStoreSales, resolveStoreSale } from "../../../lib/store-sales";
+import { d1GetProductsByIds, isD1ProductId } from "../../../lib/storefront-d1";
 
 export const dynamic = "force-dynamic";
 
@@ -105,14 +106,129 @@ export async function POST(request: Request) {
     );
 
     const body = await request.json();
-    const account = await getAuthenticatedAccountFromRequest(request);
-
     const cart = checkoutInventoryEngine.normalizeCartItems(body.cart);
     const cartMetadata = encodeCartMetadata(cart);
     const requestedShippingMethod = body.shippingMethod as ShippingMethod;
     const tosAccepted = hasAcceptedTerms(body.tosAccepted);
     const tosVersion = String(body.tosVersion || TERMS_OF_SERVICE_VERSION);
     const checkoutAttemptId = String(body.checkoutAttemptId || "");
+
+    // Pure Cloudflare D1 fast-path: if every cart item lives in STOREFRONT_D1
+    // (id >= 1,000,000), validate stock directly against Cloudflare D1 and create
+    // the Stripe Checkout Session with zero Supabase dependency.
+    if (cart.length > 0 && cart.every((item) => isD1ProductId(item.id))) {
+      if (!tosAccepted) {
+        return NextResponse.json(
+          { error: "Terms of Service must be accepted before checkout" },
+          { status: 400 },
+        );
+      }
+      if (!isShippingMethod(requestedShippingMethod)) {
+        return NextResponse.json(
+          { error: "Invalid shipping method" },
+          { status: 400 },
+        );
+      }
+      if (cartMetadata.length > STRIPE_CART_METADATA_MAX_LENGTH) {
+        return NextResponse.json(
+          { error: "Cart has too many unique items for checkout. Please split this into smaller orders." },
+          { status: 400 },
+        );
+      }
+      const d1Rows = await d1GetProductsByIds(
+        storeId,
+        cart.map((c) => c.id),
+      );
+      const d1ById = new Map<number, Record<string, unknown>>(
+        d1Rows.map((r) => [Number(r.id), r]),
+      );
+      let subtotal = 0;
+      let totalQuantity = 0;
+      const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [];
+      for (const ci of cart) {
+        const row = d1ById.get(ci.id);
+        if (!row) {
+          return NextResponse.json(
+            { error: `Item #${ci.id} is no longer available.` },
+            { status: 409 },
+          );
+        }
+        const avail = Number(row.quantity || 0);
+        const unitPrice = Number(row.price || 0);
+        if (avail < ci.quantity || unitPrice <= 0 || String(row.listing_status || "live") !== "live") {
+          return NextResponse.json(
+            { error: `${String(row.title || "Item")} is out of stock or unavailable.` },
+            { status: 409 },
+          );
+        }
+        subtotal += unitPrice * ci.quantity;
+        totalQuantity += ci.quantity;
+        const imgUrl = typeof row.image_url === "string" && row.image_url.startsWith("https://")
+          ? row.image_url
+          : undefined;
+        lineItems.push({
+          quantity: ci.quantity,
+          price_data: {
+            currency: "usd",
+            unit_amount: Math.round(unitPrice * 100),
+            product_data: {
+              name: String(row.title || "Trading Card").slice(0, 120),
+              ...(imgUrl ? { images: [imgUrl] } : {}),
+            },
+          },
+        });
+      }
+      const resolved = resolveShippingMethod({
+        requestedMethod: requestedShippingMethod,
+        itemCount: totalQuantity,
+        subtotal,
+      });
+      const resolvedMethod = typeof resolved === "string" ? resolved : resolved.method;
+      const shippingAmount = calculateShipping({
+        method: resolvedMethod,
+        itemCount: totalQuantity,
+        subtotal,
+      });
+      const shippingCents = Math.max(0, Math.round(shippingAmount * 100));
+      if (shippingCents > 0) {
+        lineItems.push({
+          quantity: 1,
+          price_data: {
+            currency: "usd",
+            unit_amount: shippingCents,
+            product_data: {
+              name: `Shipping (${String((SHIPPING_RULES as Record<string, any>)[resolvedMethod]?.label || resolvedMethod)})`,
+            },
+          },
+        });
+      }
+      const origin = trustedRequestOrigin(request);
+      const session = await stripe.checkout.sessions.create({
+        mode: "payment",
+        payment_method_types: ["card"],
+        line_items: lineItems,
+        shipping_address_collection: { allowed_countries: ["US"] },
+        success_url: `${origin}/shop?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${origin}/cart?checkout=cancelled`,
+        metadata: {
+          store_id: storeId,
+          storage: "cloudflare_d1",
+          cart: cartMetadata,
+          shipping_method: resolvedMethod,
+          shipping_cents: String(shippingCents),
+          subtotal_cents: String(Math.round(subtotal * 100)),
+          tos_version: tosVersion,
+          checkout_attempt_id: checkoutAttemptId.slice(0, 100),
+        },
+      });
+      return NextResponse.json({
+        url: session.url,
+        sessionId: session.id,
+        storage: "cloudflare_d1",
+      });
+    }
+
+    const account = await getAuthenticatedAccountFromRequest(request);
     const submittedCoupon = String(body.couponCode || "").trim();
     const couponCode = normalizeListingCouponCode(submittedCoupon);
     const customerEmail = normalizePromotionEmail(body.customerEmail || account?.email);

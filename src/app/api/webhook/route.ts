@@ -29,6 +29,8 @@ import {
 } from "../../../lib/stripe-credentials";
 import { finalizeCheckoutOrder } from "../../../lib/checkout-order-finalization";
 import { releaseCheckoutReservationForExpiredSession } from "../../../lib/checkout-inventory-reservations";
+import { parseCartMetadata } from "../../../lib/checkout-cart-metadata";
+import { d1ClaimWebhookEvent, d1FinalizeOrder } from "../../../lib/storefront-d1";
 
 export const dynamic = "force-dynamic";
 
@@ -321,6 +323,46 @@ export async function POST(req: Request) {
         { error: `Webhook signature failed: ${signatureError}` },
         { status: 400 },
       );
+    }
+
+    // Pure Cloudflare D1 webhook fast-path: record order & decrement D1 stock
+    // with zero Supabase calls.
+    if (event.type === "checkout.session.completed") {
+      const session = event.data.object as Stripe.Checkout.Session;
+      if (session.metadata?.storage === "cloudflare_d1") {
+        const claimed = await d1ClaimWebhookEvent(event.id, event.type);
+        if (!claimed) {
+          return NextResponse.json({ received: true, duplicate: true, storage: "cloudflare_d1" });
+        }
+        const items = parseCartMetadata(session.metadata?.cart || "").map((x) => ({
+          id: x.id,
+          qty: x.quantity,
+        }));
+        const result = await d1FinalizeOrder({
+          storeId: session.metadata?.store_id || storeId,
+          stripeSessionId: session.id,
+          stripePaymentIntentId:
+            typeof session.payment_intent === "string" ? session.payment_intent : null,
+          customerEmail: session.customer_details?.email || session.customer_email || null,
+          customerName: session.customer_details?.name || null,
+          shippingMethod: session.metadata?.shipping_method || null,
+          shippingCents: Number(session.metadata?.shipping_cents || 0),
+          subtotalCents: Number(session.metadata?.subtotal_cents || session.amount_subtotal || 0),
+          totalCents: Number(session.amount_total || 0),
+          currency: session.currency || "usd",
+          shippingAddress:
+            (session as any).shipping_details?.address ||
+            session.customer_details?.address ||
+            null,
+          items,
+        });
+        return NextResponse.json({
+          received: true,
+          storage: "cloudflare_d1",
+          orderId: result.orderId,
+          decremented: result.decremented,
+        });
+      }
     }
 
     const stripe = new Stripe(eventStripeKey);
