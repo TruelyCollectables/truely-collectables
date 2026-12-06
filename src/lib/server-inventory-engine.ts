@@ -18,6 +18,11 @@ import {
   type StorefrontSort,
 } from "./storefront-taxonomy";
 import { getActiveStoreId } from "./stores";
+import {
+  d1GetProductById,
+  d1ListAllStoreProducts,
+  isD1ProductId,
+} from "./storefront-d1";
 import { createSupabaseServerClient } from "./supabase-server";
 import { listingPromotionFromMetadata } from "./listing-promotions";
 import {
@@ -43,7 +48,7 @@ const PUBLIC_CATALOG_EDGE_RETENTION_SECONDS = 7 * 24 * 60 * 60;
 const PUBLIC_CATALOG_CACHE_MAX_STORES = 16;
 // v7 invalidates cached catalog rows so every card gets the improved public
 // description (with explicit Year and sanitized copy) on storefront and Merchant feed.
-const PUBLIC_CATALOG_EDGE_CACHE_VERSION = "v7";
+const PUBLIC_CATALOG_EDGE_CACHE_VERSION = "v8";
 const PUBLIC_PRODUCT_COLUMNS =
   "id,seller_account_id,card_uuid,sku,title,description,price,quantity,image_url,ebay_item_id,player,sport,archived_at";
 
@@ -385,66 +390,96 @@ class PublicStorefrontInventoryEngine extends InventoryEngine {
 
   private async readPublicPromotionMetadata(productIds: number[]) {
     const metadataByProductId = new Map<number, Record<string, unknown>>();
-    for (let index = 0; index < productIds.length; index += 500) {
-      const batch = productIds.slice(index, index + 500);
-      if (!batch.length) continue;
-      const { data, error } = await this.publicDatabase
-        .from("inventory_items")
-        .select("legacy_product_id,metadata")
-        .eq("store_id", this.publicStoreId)
-        .in("legacy_product_id", batch)
-        .range(0, 4999)
-        .abortSignal(AbortSignal.timeout(PUBLIC_PRODUCT_QUERY_TIMEOUT_MS));
-      if (error) throw error;
-      for (const row of data || []) {
-        const id = Number(row.legacy_product_id);
-        if (!Number.isInteger(id) || id <= 0) continue;
-        metadataByProductId.set(
-          id,
-          row.metadata && typeof row.metadata === "object"
-            ? (row.metadata as Record<string, unknown>)
-            : {},
-        );
+    const supaIds = productIds.filter((id) => !isD1ProductId(id));
+    if (!supaIds.length) return metadataByProductId;
+    try {
+      for (let index = 0; index < supaIds.length; index += 500) {
+        const batch = supaIds.slice(index, index + 500);
+        if (!batch.length) continue;
+        const { data, error } = await this.publicDatabase
+          .from("inventory_items")
+          .select("legacy_product_id,metadata")
+          .eq("store_id", this.publicStoreId)
+          .in("legacy_product_id", batch)
+          .range(0, 4999)
+          .abortSignal(AbortSignal.timeout(PUBLIC_PRODUCT_QUERY_TIMEOUT_MS));
+        if (error) throw error;
+        for (const row of data || []) {
+          const id = Number(row.legacy_product_id);
+          if (!Number.isInteger(id) || id <= 0) continue;
+          metadataByProductId.set(
+            id,
+            row.metadata && typeof row.metadata === "object"
+              ? (row.metadata as Record<string, unknown>)
+              : {},
+          );
+        }
       }
+    } catch {
+      // Allow Cloudflare D1 products to render cleanly even when Supabase is unavailable.
     }
     return metadataByProductId;
   }
 
   private async readPublicProductsUncached() {
-    const rows: any[] = [];
-    const firstBatch = await this.readPublicProductPage(0);
-    rows.push(...firstBatch);
-    if (firstBatch.length < PUBLIC_PRODUCT_PAGE_SIZE) return rows;
+    const [d1Result, supaResult] = await Promise.allSettled([
+      d1ListAllStoreProducts(this.publicStoreId, true),
+      (async () => {
+        const rows: any[] = [];
+        const firstBatch = await this.readPublicProductPage(0);
+        rows.push(...firstBatch);
+        if (firstBatch.length < PUBLIC_PRODUCT_PAGE_SIZE) return rows;
 
-    // Deliberately keep the refresh serial. A cold storefront cache is never
-    // allowed to fan out enough reads to starve commerce traffic again.
-    for (
-      let startPage = 1;
-      startPage < PUBLIC_PRODUCT_MAX_PAGES;
-      startPage += PUBLIC_PRODUCT_PAGE_CONCURRENCY
-    ) {
-      const pageNumbers = Array.from(
-        {
-          length: Math.min(
-            PUBLIC_PRODUCT_PAGE_CONCURRENCY,
-            PUBLIC_PRODUCT_MAX_PAGES - startPage,
-          ),
-        },
-        (_, index) => startPage + index,
-      );
-      const batches = await Promise.all(
-        pageNumbers.map((page) => this.readPublicProductPage(page)),
-      );
+        // Deliberately keep the refresh serial. A cold storefront cache is never
+        // allowed to fan out enough reads to starve commerce traffic again.
+        for (
+          let startPage = 1;
+          startPage < PUBLIC_PRODUCT_MAX_PAGES;
+          startPage += PUBLIC_PRODUCT_PAGE_CONCURRENCY
+        ) {
+          const pageNumbers = Array.from(
+            {
+              length: Math.min(
+                PUBLIC_PRODUCT_PAGE_CONCURRENCY,
+                PUBLIC_PRODUCT_MAX_PAGES - startPage,
+              ),
+            },
+            (_, index) => startPage + index,
+          );
+          const batches = await Promise.all(
+            pageNumbers.map((page) => this.readPublicProductPage(page)),
+          );
 
-      for (const batch of batches) {
-        rows.push(...batch);
-        if (batch.length < PUBLIC_PRODUCT_PAGE_SIZE) return rows;
-      }
+          for (const batch of batches) {
+            rows.push(...batch);
+            if (batch.length < PUBLIC_PRODUCT_PAGE_SIZE) return rows;
+          }
+        }
+
+        throw new Error(
+          `Public product pagination exceeded ${PUBLIC_PRODUCT_MAX_PAGES * PUBLIC_PRODUCT_PAGE_SIZE} rows.`,
+        );
+      })(),
+    ]);
+
+    const d1Rows = d1Result.status === "fulfilled" ? d1Result.value : [];
+    const supaRows = supaResult.status === "fulfilled" ? supaResult.value : [];
+    if (!d1Rows.length && supaResult.status === "rejected") {
+      throw supaResult.reason;
     }
-
-    throw new Error(
-      `Public product pagination exceeded ${PUBLIC_PRODUCT_MAX_PAGES * PUBLIC_PRODUCT_PAGE_SIZE} rows.`,
-    );
+    const seenSkus = new Set<string>();
+    const merged: any[] = [];
+    for (const row of d1Rows) {
+      const sku = String(row.sku || "").trim();
+      if (sku) seenSkus.add(sku);
+      merged.push(row);
+    }
+    for (const row of supaRows) {
+      const sku = String(row.sku || "").trim();
+      if (sku && seenSkus.has(sku)) continue;
+      merged.push(row);
+    }
+    return merged;
   }
 
   private readLiveSales() {
@@ -452,7 +487,7 @@ class PublicStorefrontInventoryEngine extends InventoryEngine {
       this.publicSalesPromise = loadLiveStoreSales({
         supabase: this.publicDatabase,
         storeId: this.publicStoreId,
-      });
+      }).catch(() => []);
     }
     return this.publicSalesPromise;
   }
@@ -568,6 +603,18 @@ class PublicStorefrontInventoryEngine extends InventoryEngine {
   async getByLegacyProductId(legacyProductId: number) {
     // Product pages use the same resilient public snapshot as /shop. Checkout
     // remains authoritative and validates live inventory before money moves.
+    if (isD1ProductId(legacyProductId)) {
+      const [d1Row, campaigns] = await Promise.all([
+        d1GetProductById(this.publicStoreId, legacyProductId),
+        this.readLiveSales(),
+      ]);
+      if (!d1Row) return null;
+      const mapped = applyDynamicStoreSale(
+        enforceStrictStorefrontFeatures(mapPublicProductRow(d1Row, null)),
+        campaigns,
+      );
+      return isPublicStorefrontItem(mapped) ? mapped : null;
+    }
     const [catalog, campaigns] = await Promise.all([
       this.readPublicCatalog(),
       this.readLiveSales(),
