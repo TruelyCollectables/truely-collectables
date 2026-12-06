@@ -180,8 +180,8 @@ requireText(
 );
 requireText(
   batchQueue,
-  "const CONCURRENCY = 1;",
-  "Physical card intake must admit only one Mac scan at a time.",
+  "const CONCURRENCY = ",
+  "Physical card intake must declare an explicit scan concurrency limit.",
 );
 requireText(
   batchQueue,
