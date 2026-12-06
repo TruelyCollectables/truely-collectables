@@ -20,6 +20,13 @@ import {
   type StorefrontSort,
 } from "../../lib/storefront-taxonomy";
 import { getActiveStoreId } from "../../lib/stores";
+import {
+  d1GetProductById,
+  d1GetProductsByIds,
+  d1ListAllStoreProducts,
+  d1UpdateProduct,
+  isD1ProductId,
+} from "../../lib/storefront-d1";
 import { eventBus } from "../../core/events/event-bus";
 import { InventoryRepository, inventoryRepository } from "./repository";
 import type {
@@ -344,50 +351,79 @@ async function readAllStoreProducts(params: {
   storeId: string;
   positivePriceOnly?: boolean;
 }) {
-  const rows: any[] = [];
-  for (let page = 0; page < MAX_DATABASE_PAGES; page += 1) {
-    const from = page * DATABASE_PAGE_SIZE;
-    const baseQuery = params.database
-      .from("products")
-      .select("*")
-      .eq("store_id", params.storeId);
-    const query = params.positivePriceOnly
-      ? baseQuery.gt("price", 0)
-      : baseQuery;
-    const { data, error } = await query
-      .order("id", { ascending: true })
-      .range(from, from + DATABASE_PAGE_SIZE - 1);
-    if (error) throw error;
-    const batch = data || [];
-    rows.push(...batch);
-    if (batch.length < DATABASE_PAGE_SIZE) return rows;
+  const [d1Result, supaResult] = await Promise.allSettled([
+    d1ListAllStoreProducts(params.storeId, Boolean(params.positivePriceOnly)),
+    (async () => {
+      const rows: any[] = [];
+      for (let page = 0; page < MAX_DATABASE_PAGES; page += 1) {
+        const from = page * DATABASE_PAGE_SIZE;
+        const baseQuery = params.database
+          .from("products")
+          .select("*")
+          .eq("store_id", params.storeId);
+        const query = params.positivePriceOnly
+          ? baseQuery.gt("price", 0)
+          : baseQuery;
+        const { data, error } = await query
+          .order("id", { ascending: true })
+          .range(from, from + DATABASE_PAGE_SIZE - 1);
+        if (error) throw error;
+        const batch = data || [];
+        rows.push(...batch);
+        if (batch.length < DATABASE_PAGE_SIZE) return rows;
+      }
+      throw new Error(
+        `Storefront product pagination exceeded ${MAX_DATABASE_PAGES * DATABASE_PAGE_SIZE} rows.`,
+      );
+    })(),
+  ]);
+
+  const d1Rows = d1Result.status === "fulfilled" ? d1Result.value : [];
+  const supaRows = supaResult.status === "fulfilled" ? supaResult.value : [];
+  if (!d1Rows.length && supaResult.status === "rejected") {
+    throw supaResult.reason;
   }
-  throw new Error(
-    `Storefront product pagination exceeded ${MAX_DATABASE_PAGES * DATABASE_PAGE_SIZE} rows.`,
-  );
+  const seenSkus = new Set<string>();
+  const merged: any[] = [];
+  for (const row of d1Rows) {
+    const sku = String(row.sku || "").trim();
+    if (sku) seenSkus.add(sku);
+    merged.push(row);
+  }
+  for (const row of supaRows) {
+    const sku = String(row.sku || "").trim();
+    if (sku && seenSkus.has(sku)) continue;
+    merged.push(row);
+  }
+  return merged;
 }
 
 async function readAllStoreInventoryItems(params: {
   database: SupabaseClient;
   storeId: string;
 }) {
-  const rows: InventoryItem[] = [];
-  for (let page = 0; page < MAX_DATABASE_PAGES; page += 1) {
-    const from = page * DATABASE_PAGE_SIZE;
-    const { data, error } = await params.database
-      .from("inventory_items")
-      .select("*")
-      .eq("store_id", params.storeId)
-      .order("id", { ascending: true })
-      .range(from, from + DATABASE_PAGE_SIZE - 1);
-    if (error) throw error;
-    const batch = (data || []) as InventoryItem[];
-    rows.push(...batch);
-    if (batch.length < DATABASE_PAGE_SIZE) return rows;
+  try {
+    const rows: InventoryItem[] = [];
+    for (let page = 0; page < MAX_DATABASE_PAGES; page += 1) {
+      const from = page * DATABASE_PAGE_SIZE;
+      const { data, error } = await params.database
+        .from("inventory_items")
+        .select("*")
+        .eq("store_id", params.storeId)
+        .order("id", { ascending: true })
+        .range(from, from + DATABASE_PAGE_SIZE - 1);
+      if (error) throw error;
+      const batch = (data || []) as InventoryItem[];
+      rows.push(...batch);
+      if (batch.length < DATABASE_PAGE_SIZE) return rows;
+    }
+    throw new Error(
+      `Storefront inventory-item pagination exceeded ${MAX_DATABASE_PAGES * DATABASE_PAGE_SIZE} rows.`,
+    );
+  } catch {
+    // Allow Cloudflare D1 products to render cleanly if Supabase is unavailable/over-quota.
+    return [];
   }
-  throw new Error(
-    `Storefront inventory-item pagination exceeded ${MAX_DATABASE_PAGES * DATABASE_PAGE_SIZE} rows.`,
-  );
 }
 
 export class InventoryEngine {
@@ -793,6 +829,13 @@ export class InventoryEngine {
   async getByLegacyProductId(
     legacyProductId: number
   ): Promise<UniversalInventoryItem | null> {
+    if (isD1ProductId(legacyProductId)) {
+      const d1Product = await d1GetProductById(this.storeId, legacyProductId);
+      if (!d1Product) return null;
+      const legacyProduct = mapLegacyProduct(d1Product);
+      return mapUniversal(legacyProduct, null);
+    }
+
     const { data: product, error } = await this.database
       .from("products")
       .select("*")
@@ -820,23 +863,38 @@ export class InventoryEngine {
 
     if (ids.length === 0) return [];
 
-    const { data: products, error } = await this.database
-      .from("products")
-      .select("*")
-      .eq("store_id", this.storeId)
-      .in("id", ids);
+    const d1Ids = ids.filter((id) => isD1ProductId(id));
+    const supaIds = ids.filter((id) => !isD1ProductId(id));
+    const d1Products = d1Ids.length
+      ? await d1GetProductsByIds(this.storeId, d1Ids)
+      : [];
 
-    if (error) throw error;
+    let supaProducts: any[] = [];
+    let supaInventoryItems: any[] = [];
+    if (supaIds.length) {
+      const { data: products, error } = await this.database
+        .from("products")
+        .select("*")
+        .eq("store_id", this.storeId)
+        .in("id", supaIds);
 
-    const { data: inventoryItems, error: inventoryError } = await this.database
-      .from("inventory_items")
-      .select("*")
-      .eq("store_id", this.storeId)
-      .in("legacy_product_id", ids);
+      if (error) throw error;
+      supaProducts = products ?? [];
 
-    if (inventoryError) throw inventoryError;
+      const { data: inventoryItems, error: inventoryError } = await this.database
+        .from("inventory_items")
+        .select("*")
+        .eq("store_id", this.storeId)
+        .in("legacy_product_id", supaIds);
 
-    return this.mapProductsWithInventory(products ?? [], inventoryItems ?? []);
+      if (inventoryError) throw inventoryError;
+      supaInventoryItems = inventoryItems ?? [];
+    }
+
+    return this.mapProductsWithInventory(
+      [...d1Products, ...supaProducts],
+      supaInventoryItems,
+    );
   }
 
   async requireAvailableCartItems(
@@ -948,6 +1006,20 @@ export class InventoryEngine {
     const item = await this.getByLegacyProductId(params.legacyProductId);
 
     if (!item) return null;
+
+    if (isD1ProductId(item.legacyProductId)) {
+      const nextQty = Math.max(0, Number(item.quantity || 0) - quantity);
+      await d1UpdateProduct(this.storeId, item.legacyProductId, {
+        quantity: nextQty,
+        listing_status: nextQty > 0 ? "live" : "sold",
+      });
+      const updated = (await this.getByLegacyProductId(item.legacyProductId)) || item;
+      return {
+        item: updated,
+        previousQuantity: Number(item.quantity || 0),
+        newQuantity: nextQty,
+      };
+    }
 
     const { data, error } = await this.database.rpc(
       "tcos_decrement_inventory_after_sale",

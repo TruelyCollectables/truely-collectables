@@ -1,5 +1,13 @@
 import { createSupabaseServerClient } from "./supabase-server";
 import { getActiveStoreId } from "./stores";
+import {
+  d1CreateProduct,
+  d1FindProductsBySku,
+  d1GetProductById,
+  d1UpdateProduct,
+  getStorefrontD1,
+  isD1ProductId,
+} from "./storefront-d1";
 
 export type StorefrontProductRow = {
   id: number;
@@ -27,24 +35,38 @@ export async function findStorefrontProductsBySku(
   sku: string,
   limit = 2,
 ): Promise<StorefrontProductRow[]> {
-  const { supabase, storeId } = client();
-  const { data, error } = await supabase
-    .from("products")
-    .select(
-      "id,sku,title,player,sport,description,price,quantity,image_url,listing_status,archived_at,ebay_item_id",
-    )
-    .eq("store_id", storeId)
-    .eq("sku", sku)
-    .limit(limit);
-  if (error) throw error;
-  return (data || []) as StorefrontProductRow[];
+  const storeId = getActiveStoreId();
+  const d1Rows = await d1FindProductsBySku(storeId, sku, limit);
+  if (d1Rows.length >= limit) return d1Rows.slice(0, limit);
+  try {
+    const { supabase } = client();
+    const { data, error } = await supabase
+      .from("products")
+      .select(
+        "id,sku,title,player,sport,description,price,quantity,image_url,listing_status,archived_at,ebay_item_id",
+      )
+      .eq("store_id", storeId)
+      .eq("sku", sku)
+      .limit(limit);
+    if (error) throw error;
+    const merged = [...d1Rows, ...((data || []) as StorefrontProductRow[])];
+    return merged.slice(0, limit);
+  } catch {
+    // If Supabase is unavailable/over-quota, rely on Cloudflare D1 so new cards still publish.
+    return d1Rows;
+  }
 }
 
 export async function getStorefrontProduct(
   productId: number,
 ): Promise<StorefrontProductRow | null> {
   if (!Number.isFinite(productId) || productId <= 0) return null;
-  const { supabase, storeId } = client();
+  const storeId = getActiveStoreId();
+  if (isD1ProductId(productId)) {
+    const row = await d1GetProductById(storeId, productId);
+    return (row as unknown as StorefrontProductRow | null) || null;
+  }
+  const { supabase } = client();
   const { data, error } = await supabase
     .from("products")
     .select(
@@ -68,7 +90,25 @@ export async function createStorefrontProduct(input: {
   quantity?: number;
   imageUrl?: string | null;
 }): Promise<StorefrontProductRow> {
-  const { supabase, storeId } = client();
+  const storeId = getActiveStoreId();
+  // All new website products go to Cloudflare D1 (zero egress) when bound.
+  const d1 = await getStorefrontD1();
+  if (d1) {
+    return d1CreateProduct({
+      storeId,
+      sellerAccountId: input.sellerAccountId,
+      sku: input.sku,
+      title: input.title,
+      description: input.description,
+      player: input.player || null,
+      sport: input.sport || null,
+      price: input.price,
+      quantity: input.quantity ?? 0,
+      imageUrl: input.imageUrl || null,
+      listingStatus: "draft",
+    });
+  }
+  const { supabase } = client();
   const { data, error } = await supabase
     .from("products")
     .insert({
@@ -105,7 +145,11 @@ export async function updateStorefrontProduct(
   productId: number,
   patch: Record<string, unknown>,
 ): Promise<StorefrontProductRow> {
-  const { supabase, storeId } = client();
+  const storeId = getActiveStoreId();
+  if (isD1ProductId(productId)) {
+    return d1UpdateProduct(storeId, productId, patch);
+  }
+  const { supabase } = client();
   const { data, error } = await supabase
     .from("products")
     .update(patch)
