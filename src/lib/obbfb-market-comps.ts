@@ -165,7 +165,7 @@ export async function researchOBBFBComps(identity: DirectCardIdentity, title: st
     let finalSource = priorComps?.status === "comped" ? "verified_prior_sale_different_serial" : "mac_verified_365_day_sold_comps";
 
     if (finalStatus === "comped" && finalSuggested != null && competitionStats.count > 0 && competitionStats.low != null) {
-      if (competitionStats.low >= finalSuggested * 1.5 && competitionStats.low >= 6) {
+      if (competitionStats.low >= finalSuggested * 1.5 && competitionStats.low >= 2.5) {
         const lifted = Math.round(roundRetailPrice(competitionStats.low * 0.85) * 100) / 100;
         if (lifted > finalSuggested) {
           finalSuggested = lifted;
