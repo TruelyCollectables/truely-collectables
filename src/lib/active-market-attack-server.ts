@@ -453,18 +453,31 @@ function ebayHeaders(token: string) {
   };
 }
 
-function shipping(options: unknown) {
-  return list(options)
+function shipping(options: unknown, itemPrice?: number | null) {
+  const parsed = list(options)
     .map(rec)
-    .map((option) => ({
-      cost: money(rec(option.shippingCost).value, true),
-      type: text(option.shippingCostType),
-    }))
+    .map((option) => {
+      const type = text(option.shippingCostType);
+      const rawCost =
+        money(rec(option.shippingCost).value, true) ??
+        money(rec(option.minEstimatedShippingCost).value, true) ??
+        money(rec(option.maxEstimatedShippingCost).value, true);
+      if (rawCost !== null) {
+        return { cost: rawCost, type };
+      }
+      if (type && type.toUpperCase() === "CALCULATED") {
+        // Standard US eBay trading-card shipping estimate when Browse omits zip calculation
+        const est = itemPrice && itemPrice >= 20 ? 4.99 : 1.25;
+        return { cost: est, type: "CALCULATED_EST" };
+      }
+      return { cost: null, type };
+    })
     .filter(
       (option): option is { cost: number; type: string | null } =>
         option.cost !== null,
     )
-    .sort((left, right) => left.cost - right.cost)[0] || null;
+    .sort((left, right) => left.cost - right.cost);
+  return parsed[0] || null;
 }
 
 function firstCategoryId(row: Json) {
@@ -491,7 +504,7 @@ function marketItemFromPayload(
   const price = money(rec(row.price).value);
   const url = text(row.itemWebUrl);
   if (!title || !price || !url) return null;
-  const ship = shipping(row.shippingOptions);
+  const ship = shipping(row.shippingOptions, price);
 
   return {
     itemId: text(row.itemId),
@@ -525,7 +538,7 @@ async function hydrate(token: string, item: MarketItem) {
   );
   if (!response.ok) return item;
   const payload = await response.json();
-  const ship = shipping(payload?.shippingOptions);
+  const ship = shipping(payload?.shippingOptions, item.price);
   return {
     ...item,
     epid: item.epid || text(payload?.epid),

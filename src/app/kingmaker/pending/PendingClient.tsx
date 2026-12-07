@@ -4920,9 +4920,20 @@ function MarketEvidencePanel({
       {rows.length ? (
         <div className="mt-3 space-y-2">
           {rows.slice(0, 10).map((row, index) => {
-            const ship = row.shippingPrice;
+            const rawShip = row.shippingPrice ?? (row as { shipping?: number | null }).shipping ?? null;
             const hasBreakdown = typeof row.itemPrice === "number" && row.itemPrice > 0;
-            const shipText = ship === 0 ? "Free ship" : typeof ship === "number" && ship > 0 ? `+ ${money(ship)} ship` : "ship unknown";
+            const ship =
+              typeof rawShip === "number"
+                ? rawShip
+                : hasBreakdown && typeof row.price === "number" && row.price >= (row.itemPrice || 0)
+                  ? Math.round((row.price - (row.itemPrice || 0)) * 100) / 100
+                  : null;
+            const shipText =
+              ship === 0
+                ? "Free ship"
+                : typeof ship === "number" && ship > 0
+                  ? `+ ${money(ship)} ship`
+                  : "ship incl.";
             return (
               <div key={`${row.url || row.title || title}-${index}`} className="rounded-lg bg-neutral-100 p-3 text-sm">
                 {row.url ? (
