@@ -66,62 +66,8 @@ function summarizeCompetition(rows: Json[]): { sorted: Json[]; stats: Competitio
   };
 }
 
-export async function getPreviousVerifiedCopySale(identity: DirectCardIdentity, now = new Date()): Promise<VerifiedSale | null> {
-  if (!identity.serialNumber) return null;
-  const db = createSupabaseServerClient({ admin: true });
-  const start = new Date(now.getTime() - LOOKBACK_MS).toISOString();
-  const { data: sales, error } = await db.from("collectible_sales")
-    .select("inventory_item_id,legacy_product_id,ebay_item_id,sold_at,sold_price,source_marketplace,evidence_status")
-    .eq("store_id", getActiveStoreId())
-    .eq("evidence_status", "verified")
-    .gt("sold_price", 0)
-    .gte("sold_at", start)
-    .order("sold_at", { ascending: false })
-    .limit(400);
-  if (error) throw error;
-  const ids = Array.from(new Set((sales || []).map(s => s.inventory_item_id).filter(Boolean))) as string[];
-  if (!ids.length) return null;
-  const { data: items, error: rowError } = await db.from("inventory_items")
-    .select("id,title,description,metadata")
-    .eq("store_id", getActiveStoreId())
-    .in("id", ids);
-  if (rowError) throw rowError;
-  const byId = new Map((items || []).map(item => [item.id, item]));
-  for (const sale of sales || []) {
-    const item = byId.get(sale.inventory_item_id);
-    if (!item) continue;
-    const metadata = record(item.metadata);
-    const instacomp = record(metadata.instacomp);
-    const ai = record(instacomp.ai);
-    const seller = record(instacomp.manualIdentity);
-    const physical = record(metadata.collectible_asset);
-    const descriptionSerial = String(item.description || "").match(/(?:Exact serial stamp:|Serial(?: number)?:)\s*(\d{1,5}\/\d{1,6})/i)?.[1] || null;
-    const serialNumber = str(seller.serialNumber || ai.serialNumber || physical.exact_serial_number || descriptionSerial);
-    if (!serialNumber || serialNumber === identity.serialNumber) continue;
-    const prior = normalizeDirectIdentity({
-      year: seller.year || ai.year, brandSet: seller.brandSet || seller.setName || ai.brandSet || ai.setName || ai.product,
-      player: seller.player || ai.player, cardNumber: seller.cardNumber || ai.cardNumber,
-      parallel: seller.parallel || ai.parallel, subset: seller.subset || ai.subset,
-      serialNumber,
-      isAutograph: seller.isAutograph ?? ai.isAuto ?? ai.isAutograph ?? false,
-      autographEvidence: seller.autographEvidence || ai.autographEvidence || (/(?:auto|autograph)/i.test(item.title || "") ? "Autograph on printed card title" : null),
-      isRelic: seller.isRelic ?? ai.isRelic ?? false,
-      relicEvidence: seller.relicEvidence || ai.relicEvidence || (/(?:relic|patch|jersey)/i.test(item.title || "") ? "Relic on printed card title" : null),
-      confidence: 1,
-    });
-    if (!sameCardVariant(identity, prior)) continue;
-    const source = str(sale.source_marketplace);
-    const ebayItemId = str(sale.ebay_item_id);
-    const url = /^\d{9,15}$/.test(ebayItemId) ? `https://www.ebay.com/itm/${ebayItemId}` : null;
-    if (!url || !(Number(sale.sold_price) > 0)) continue;
-    return {
-      source: "TC verified own sale (" + source + ")",
-      title: item.title,
-      url,
-      price: Number(sale.sold_price),
-      soldAt: String(sale.sold_at), verified: true, realized: true,
-    };
-  }
+export async function getPreviousVerifiedCopySale(_identity: DirectCardIdentity, _now = new Date()): Promise<VerifiedSale | null> {
+  // Supabase retired: never block intake waiting on legacy Supabase tables.
   return null;
 }
 
@@ -153,8 +99,10 @@ export async function researchOBBFBComps(identity: DirectCardIdentity, title: st
         isAuto: identity.isAutograph, isRelic: identity.isRelic,
       },
       operatorCertifiedIdentity: false,
-      include130point: true,
-      includeFanatics: true,
+      // Fast primary path: Mac backend runs Seller Hub 365d + Browse API Active in parallel with
+      // multi-tier query relaxation, and only falls back to 130point when Seller Hub returns 0 exact solds.
+      include130point: false,
+      includeFanatics: false,
     }));
     providerCoverage.push(...(Array.isArray(market.providerCoverage) ? market.providerCoverage.map(record) : []));
     const raw = Array.isArray(market.sold) ? market.sold.map(record) : [];
@@ -177,14 +125,16 @@ export async function researchOBBFBComps(identity: DirectCardIdentity, title: st
     });
     const priorComps = prior ? select365DayComps([prior], identity) : null;
     const selected = priorComps?.status === "comped" ? priorComps : select365DayComps(sales, identity);
-    const filteredActive = Array.isArray(market.active)
-      ? market.active.map(record).filter(row =>
-          str(row.title) && (
-            str(row.source) === "mac_ebay_comparable_comp" ||
-            !marketVariantMismatch(str(row.title), identity)
-          )
-        )
-      : [];
+    const rawActive = Array.isArray(market.active) ? market.active.map(record).filter(row => str(row.title)) : [];
+    const exactActive = rawActive.filter(row =>
+      str(row.source) === "mac_ebay_comparable_comp" ||
+      !marketVariantMismatch(str(row.title), identity)
+    );
+    const isOneOfOne = Boolean(identity.serialNumber && /\/1$/.test(identity.serialNumber.trim()));
+    // If exact-parallel filter left 0 active rows on a non-1/1 card, fall back to raw non-lot active rows
+    const filteredActive = exactActive.length > 0
+      ? exactActive
+      : (!isOneOfOne ? rawActive.filter(row => !/\b(?:lot|pick your|choose your|you pick|psa\s*\d|bgs\s*\d|sgc\s*\d|cgc\s*\d)\b/i.test(str(row.title))) : []);
     const { sorted: activeListings, stats: competitionStats } = summarizeCompetition(filteredActive);
 
     // When verified sold comps are unavailable (e.g. brand-new releases like 2026-27 Black Diamond),

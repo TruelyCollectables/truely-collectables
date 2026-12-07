@@ -86,8 +86,9 @@ type QueueCard = {
 };
 
 
-const CONCURRENCY = 4;
-const COMP_CONCURRENCY = 3;
+const CONCURRENCY = 6;
+const COMP_CONCURRENCY = 2;
+const RETRYABLE_HTTP_STATUS = new Set([408, 429, 500, 502, 503, 504, 520, 522, 524]);
 
 function numberFrom(value: unknown): number | null {
   const parsed = Number(value);
@@ -226,21 +227,42 @@ export default function KingmakerInstaCompQueue() {
   }
 
   async function submitIntake(card: QueueCard, scanId: string | null | undefined, phase: "archive" | "identify" | "comps") {
-    const session = await getFreshAccountSession(5 * 60, false);
-    const body = new FormData();
-    if (!scanId) {
-      if (!card.front || !card.back) throw new Error("Both the front and back are required.");
-      body.append("front", card.front, card.front.name);
-      body.append("back", card.back, card.back.name);
-      body.append("phase", phase);
+    const maxAttempts = 3;
+    let lastResponse: Response | null = null;
+    let lastResult: IntakeResult = {};
+    let lastError: unknown = null;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      try {
+        const session = await getFreshAccountSession(5 * 60, false);
+        const body = new FormData();
+        if (!scanId) {
+          if (!card.front || !card.back) throw new Error("Both the front and back are required.");
+          body.append("front", card.front, card.front.name);
+          body.append("back", card.back, card.back.name);
+          body.append("phase", phase);
+        }
+        const response = await fetch("/api/kingmaker/instacomp-scan-intake-v2", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${session.access_token}`, ...(scanId ? { "Content-Type": "application/json" } : {}) },
+          body: scanId ? JSON.stringify({ scanId, phase }) : body,
+          signal: AbortSignal.timeout(phase === "comps" ? 190_000 : 115_000),
+        });
+        const result = await response.json().catch(() => ({})) as IntakeResult;
+        if (!RETRYABLE_HTTP_STATUS.has(response.status) || attempt === maxAttempts) {
+          return { response, result };
+        }
+        lastResponse = response;
+        lastResult = result;
+      } catch (error) {
+        lastError = error;
+        if (attempt === maxAttempts) throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, attempt * 2500));
     }
-    const response = await fetch("/api/kingmaker/instacomp-scan-intake-v2", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${session.access_token}`, ...(scanId ? { "Content-Type": "application/json" } : {}) },
-      body: scanId ? JSON.stringify({ scanId, phase }) : body,
-      signal: AbortSignal.timeout(phase === "comps" ? 190_000 : 115_000),
-    });
-    return { response, result: await response.json().catch(() => ({})) as IntakeResult };
+
+    if (lastResponse) return { response: lastResponse, result: lastResult };
+    throw lastError instanceof Error ? lastError : new Error("InstaComp intake request failed.");
   }
 
   async function archiveCard(card: QueueCard): Promise<QueueCard> {

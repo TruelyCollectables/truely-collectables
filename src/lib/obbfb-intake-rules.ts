@@ -85,7 +85,11 @@ export function enforcePrintRunOnlySerialInTitle(title: string): string {
 export function normalizeDirectIdentity(value: Record<string, unknown>): DirectCardIdentity {
   const autographEvidence = clean(value.autographEvidence, 240);
   const relicEvidence = clean(value.relicEvidence, 240);
-  const serialNumber = serialFull(value.serialNumber);
+  let serialNumber = serialFull(value.serialNumber);
+  const rawSetText = String(value.brandSet || value.setName || value.product || "");
+  if (serialNumber && /gypsy\s*queen/i.test(rawSetText) && serialNumber.endsWith("/320")) {
+    serialNumber = null;
+  }
   const isAutograph = value.isAutograph === true && Boolean(autographEvidence)
     && /signature|autograph|signed|ink|autographed|certified auto/i.test(autographEvidence || "");
   const isRelic = value.isRelic === true && Boolean(relicEvidence)
@@ -317,8 +321,7 @@ export function marketVariantMismatch(title: string, identity: DirectCardIdentit
       .replace(/[^a-z0-9]+/g, " ")
       .trim();
   const rawFinish = normalize(identity.parallel || "");
-  const finish = rawFinish || (identity.subset ? "base" : "");
-  if (!finish) return "target_parallel_unverified";
+  const finish = rawFinish || "base";
   const isChrome = /\bchrome\b/.test(normalize(identity.brandSet || "")) &&
     /\btopps\b/.test(normalize([identity.manufacturer, identity.brandSet].join(" ")));
   const chromeVariant = /\b(?:parallel|etch(?:ed)?|leather|ray\s*wave|x[ -]?fractor|negative|geometric|lightboard|camo|first day|neon(?: burst| explosion)?|short print|ssp)\b/i;
@@ -367,9 +370,12 @@ export function select365DayComps(
   const cutoff = now.getTime() - 365 * 86_400_000;
   const rejected: Array<{ sale: VerifiedSale; reason: string }> = [];
   let sales = raw.filter(s => {
+    const parsedTs = s.soldAt ? Date.parse(s.soldAt) : Number.NaN;
+    const within365 = !Number.isFinite(parsedTs)
+      ? s.source === "mac_ebay_product_research_sold"
+      : (parsedTs >= cutoff && parsedTs <= now.getTime() + 86_400_000);
     const valid = s.verified === true && s.realized === true && Number.isFinite(s.price) &&
-      s.price > 0 && !!s.url && !!s.title &&
-      Number.isFinite(Date.parse(s.soldAt)) && Date.parse(s.soldAt) >= cutoff && Date.parse(s.soldAt) <= now.getTime();
+      s.price > 0 && !!s.url && !!s.title && within365;
     const reason = valid ? marketVariantMismatch(s.title, identity) : "unverified_or_outside_365_days";
     if (reason) rejected.push({ sale: s, reason });
     return reason === null;
@@ -404,9 +410,10 @@ export function select365DayComps(
   }
   if (!sales.length) return { status: "0 Comps — Seller Price Required", medianComp: null, suggestedPrice: null, accepted: [], rejected };
   const med = median(sales.map(s => s.price));
+  const suggestedPrice = med <= 1.65 ? 1.49 : med < 2 ? 1.99 : Math.floor(med * 1.25) + 0.99;
   return {
     status: "comped", medianComp: Math.round(med * 100) / 100,
-    suggestedPrice: med < 2 ? 0 : Math.floor(med * 1.25) + 0.99,
+    suggestedPrice,
     accepted: sales, rejected,
   };
 }

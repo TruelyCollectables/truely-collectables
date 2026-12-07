@@ -50,7 +50,8 @@ const INSTRUCTIONS = [
   "Read year, exact set/product (brandSet), manufacturer, player, printed cardNumber, subset/insert, parallel color/finish, visible rookie logo, autograph, relic, serial stamp, and handwritten inscription.",
   "Set frontBackAgreement to same_card only when the visible player and card evidence agree. Use different_card when sides disagree or repeat the same side, and unreadable when essential text remains illegible. For either result lower confidence below 0.7 and explain.",
   "Read both photographs. Use visible text direction and EXIF to mentally rotate each card upright before reading; images may arrive in landscape, portrait or upside-down orientation. If either remains unreadable, lower confidence and flag that side in notes.",
-  "Identify small foil / numbering on the BACK. serialNumber must contain the full physically visible XX/YY or XXX/YYYY; if no full number can be read, use null.",
+  "Identify small foil / numbering on the BACK. serialNumber must contain the full physically visible XX/YY or XXX/YYYY foil serial stamp; if no foil serial stamp can be read, use null. NEVER treat a set checklist count (such as 320 cards in Topps Gypsy Queen) as a serial number.",
+  "Check carefully for subtle short prints and parallels: Sepia/Refractor/Prism/Green/Red/Blue tints, Upper Deck Canvas Black & White, and hidden Sparkle SP stars (e.g. 2011 Topps star sparkle on helmet/uniform/ball).",
   "Do not mix the printed card number (#94) with the foil serial stamp (09/99) or a slab certification number.",
   "ZERO AUTOGRAPH ASSUMPTION. isAutograph can be true ONLY if a physical signature is visible or this exact card face explicitly designates an autograph. Explain that fact in autographEvidence. Printed player names aren't autographs.",
   "isRelic true only when the card visibly has a memorabilia/jersey/patch piece or explicitly says memorabilia. Record the physical evidence in relicEvidence.",
@@ -93,6 +94,20 @@ export function parseOBBFBVisionJson(raw: string, printedHockeySeason: string | 
   const setYear = identity.brandSet?.match(/^(?:19|20)\d{2}(?:[-–](?:\d{2}|(?:19|20)\d{2}))?(?=\s)/)?.[0];
   const hockeyBackConfirmed = printedHockeySeason && fields.frontBackAgreement === "same_card"
     && /\bhockey\b/i.test(identity.brandSet || "") && /\bseries (?:1|one)\b/i.test(identity.brandSet || "");
+  const normYear = (y: string) => y.replace("–", "-").replace(/^((?:19|20)\d{2})-(?:19|20)(\d{2})$/, "$1-$2").trim();
+  const yearMatchesSupported = (proposed: string, sup: string): boolean => {
+    const p = normYear(proposed);
+    const s = normYear(sup);
+    if (p === s) return true;
+    // Allow split-season (e.g. "2019-20") when back copyright reads either "2019" or "2020"
+    const split = p.match(/^((?:19|20)\d{2})-(\d{2})$/);
+    if (split && /^(?:19|20)\d{2}$/.test(s)) {
+      const startY = Number(split[1]);
+      const endY = startY + 1;
+      return Number(s) === startY || Number(s) === endY;
+    }
+    return false;
+  };
   if (hockeyBackConfirmed) {
     if (identity.year !== printedHockeySeason) {
       identity.notes = `Verified the ${printedHockeySeason} product line on the enlarged back footer.`;
@@ -100,17 +115,18 @@ export function parseOBBFBVisionJson(raw: string, printedHockeySeason: string | 
     identity.year = printedHockeySeason;
     identity.brandSet = "Upper Deck Series 1 Hockey";
     identity.manufacturer = "Upper Deck";
-  } else if (!supportedYear || (identity.year && identity.year.replace("–", "-") !== supportedYear) ||
-      (setYear && setYear.replace("–", "-") !== supportedYear)) {
+  } else if (!supportedYear) {
     identity.year = null;
     identity.confidence = Math.min(identity.confidence, 0.69);
     identity.notes = [
-      supportedYear ? `Confirm product year. The photo year reads ${supportedYear}, but the proposed year and set do not agree.`
-        : "Confirm product year. No release or copyright year could be read from the photos.",
+      "Confirm product year. No release or copyright year could be read from the photos.",
       identity.notes,
     ].filter(Boolean).join(" ");
   } else {
-    identity.year = supportedYear;
+    // Keep split-season year (e.g. 2019-20) when supported by copyright year (2019 or 2020);
+    // otherwise trust the directly read supportedYear instead of wiping year to null!
+    const proposed = identity.year ? normYear(identity.year) : "";
+    identity.year = proposed && yearMatchesSupported(proposed, supportedYear) ? proposed : normYear(supportedYear);
     if (setYear) identity.brandSet = identity.brandSet!.slice(setYear.length).trim() || null;
   }
   if (/\btopps\b/i.test([identity.manufacturer, identity.brandSet].join(" ")) &&
