@@ -35,11 +35,24 @@ export type OBBFBComps = {
 };
 
 function activeTotalPrice(row: Json): number {
-  const base = Number(row.totalPrice ?? row.price ?? 0);
-  if (!Number.isFinite(base) || base <= 0) return Number.POSITIVE_INFINITY;
-  if (row.totalPrice != null || row.priceIncludesShipping === true) return base;
-  const ship = Number(row.shipping ?? row.shippingCost ?? 0);
-  return Number.isFinite(ship) && ship > 0 ? base + ship : base;
+  const explicitTotal = Number(row.totalPrice ?? 0);
+  if (Number.isFinite(explicitTotal) && explicitTotal > 0) return Math.round(explicitTotal * 100) / 100;
+  const itemPrice = Number(row.itemPrice ?? row.price ?? 0);
+  if (!Number.isFinite(itemPrice) || itemPrice <= 0) return Number.POSITIVE_INFINITY;
+  if (row.priceIncludesShipping === true && row.price != null) {
+    const p = Number(row.price);
+    if (Number.isFinite(p) && p > 0) return Math.round(p * 100) / 100;
+  }
+  const ship = Number(row.shippingPrice ?? row.shipping ?? row.shippingCost ?? 0);
+  const total = Number.isFinite(ship) && ship > 0 ? itemPrice + ship : itemPrice;
+  return Math.round(total * 100) / 100;
+}
+
+function roundRetailPrice(value: number): number {
+  if (value <= 1.65) return 1.49;
+  if (value >= 25) return Math.round(value) - 0.01;
+  if (value >= 5) return Math.max(4.99, Math.round(value) - 0.01);
+  return Math.max(1.49, Math.round(value * 2) / 2 - 0.01);
 }
 
 function summarizeCompetition(rows: Json[]): { sorted: Json[]; stats: CompetitionStats } {
@@ -115,9 +128,10 @@ export async function researchOBBFBComps(identity: DirectCardIdentity, title: st
       const fanaticsRealized = source === "mac_fanatics_exact_sold";
       const ebayResearchRealized = source === "mac_ebay_product_research_sold";
       const rawEligible = Array.isArray(row.flags) && row.flags.includes("pricing eligible");
+      const allInPrice = activeTotalPrice(row);
       return {
         source, title: str(row.title), url: str(row.url),
-        price: Number(row.price), soldAt: str(row.soldAt),
+        price: Number.isFinite(allInPrice) ? allInPrice : Number(row.price), soldAt: str(row.soldAt),
         verified: row.sourceCategory === "sold"
           && (rawEligible || exact130pointRealized || ebayResearchRealized),
         realized: row.priceIncludesShipping === true || fanaticsRealized || exact130pointRealized || ebayResearchRealized,
@@ -135,14 +149,30 @@ export async function researchOBBFBComps(identity: DirectCardIdentity, title: st
     const filteredActive = exactActive.length > 0
       ? exactActive
       : (!isOneOfOne ? rawActive.filter(row => !/\b(?:lot|pick your|choose your|you pick|psa\s*\d|bgs\s*\d|sgc\s*\d|cgc\s*\d)\b/i.test(str(row.title))) : []);
-    const { sorted: activeListings, stats: competitionStats } = summarizeCompetition(filteredActive);
+    const { sorted: rawSortedActive, stats: competitionStats } = summarizeCompetition(filteredActive);
+    const activeListings = rawSortedActive.map((row) => {
+      const tot = activeTotalPrice(row);
+      return Number.isFinite(tot) ? { ...row, price: tot, totalPrice: tot, priceIncludesShipping: true } : row;
+    });
 
-    // When verified sold comps are unavailable (e.g. brand-new releases like 2026-27 Black Diamond),
-    // price cleanly from live Competitive Comps (median of lowest 7 competitive asks * 0.90, retail-rounded).
+    // When verified sold comps are unavailable (e.g. brand-new releases), price cleanly from live
+    // Competitive Comps (all-in shipped). When sold comps exist BUT the lowest active listing on the
+    // entire market is >= 1.5x our sold-based price (and >= $6), lift our price to ~85% of the lowest
+    // active so we stay the cheapest on the market without leaving huge money on the table!
     let finalStatus = selected.status;
     let finalMedian = selected.medianComp;
     let finalSuggested = selected.suggestedPrice;
     let finalSource = priorComps?.status === "comped" ? "verified_prior_sale_different_serial" : "mac_verified_365_day_sold_comps";
+
+    if (finalStatus === "comped" && finalSuggested != null && competitionStats.count > 0 && competitionStats.low != null) {
+      if (competitionStats.low >= finalSuggested * 1.5 && competitionStats.low >= 6) {
+        const lifted = Math.round(roundRetailPrice(competitionStats.low * 0.85) * 100) / 100;
+        if (lifted > finalSuggested) {
+          finalSuggested = lifted;
+          finalSource = "sold_plus_active_floor_lift";
+        }
+      }
+    }
 
     if (finalStatus !== "comped" && competitionStats.count > 0) {
       const compPrices = activeListings
@@ -152,15 +182,7 @@ export async function researchOBBFBComps(identity: DirectCardIdentity, title: st
       if (compPrices.length > 0) {
         const mid = Math.floor(compPrices.length / 2);
         const lowMed = compPrices.length % 2 === 1 ? compPrices[mid] : (compPrices[mid - 1] + compPrices[mid]) / 2;
-        const adj = lowMed * 0.9;
-        let cleanPrice = 1.49;
-        if (adj >= 25) {
-          cleanPrice = Math.round(adj) - 0.01;
-        } else if (adj >= 5) {
-          cleanPrice = Math.max(4.99, Math.round(adj) - 0.01);
-        } else if (adj > 1.49) {
-          cleanPrice = Math.max(1.49, Math.round(adj * 2) / 2 - 0.01);
-        }
+        const cleanPrice = roundRetailPrice(lowMed * 0.9);
         finalStatus = "comped";
         finalMedian = competitionStats.median;
         finalSuggested = Math.round(cleanPrice * 100) / 100;
