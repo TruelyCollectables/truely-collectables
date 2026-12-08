@@ -13,6 +13,7 @@ import KingmakerStatusStrip from "./KingmakerStatusStrip";
 const navigation = [
   { href: "/kingmaker", label: "Command Center", exact: true },
   { href: "/kingmaker/listings", label: "Master Listings", exact: false },
+  { href: "/kingmaker/tools", label: "Power Tools", exact: false },
   { href: "/kingmaker/scan", label: "InstaComp Intake (OBBFB)", exact: false },
   { href: "/kingmaker/obbfb-recovery", label: "Recover Saved Scans", exact: false },
   { href: "/kingmaker/need-to-merge", label: "Need to Merge", exact: false },
