@@ -642,7 +642,7 @@ const COMP_ADJUSTMENTS = [-25, -20, -15, -10, -5, 0, 5, 10, 15, 20, 25] as const
 const BULK_PRICE_CONCURRENCY = 5;
 const MARKET_PRICE_CONCURRENCY = 3;
 const AUTO_MARKET_BATCH_SIZE = 3;
-const PUBLISH_CONCURRENCY = 4;
+const PUBLISH_CONCURRENCY = 8;
 
 async function runWithConcurrency<T>(
   items: T[],
@@ -2343,8 +2343,6 @@ export default function KingmakerPendingPage({
           },
           body: payloadBody,
         });
-        // If Mercari hit a transient Cloudflare 524/502/503 tunnel drop, retry once after 2.5s:
-        // the Mac-local receipt already saved the live itemId so retry recovers cleanly in < 1s.
         if (action === "publish-mercari" && !response.ok && (response.status === 502 || response.status === 503 || response.status === 504 || response.status === 524 || response.status === 522)) {
           await new Promise((resolve) => window.setTimeout(resolve, 2500));
           response = await fetch("/api/account/seller/instacomp-pending/channel", {
