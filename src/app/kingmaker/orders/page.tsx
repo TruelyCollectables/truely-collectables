@@ -164,7 +164,7 @@ export default function KingmakerOrdersPage() {
     const cfg = labelInputs[order.id] || defaultLabelConfig(order);
     const isLetter = cfg.serviceCode === "usps_first_class_letter" || cfg.serviceCode === "usps_first_class_flat";
     const oz = Math.max(0.5, Number(cfg.weightOz || (isLetter ? 1 : 4)));
-    if (!window.confirm(`Purchase LIVE ShipStation 4x6 PDF label for Order #${order.id} (${cfg.serviceCode.replaceAll("_", " ")}, ${oz} oz) and email ${order.customer_email || "buyer"}?`)) {
+    if (!window.confirm(`Purchase LIVE 4x6 PDF label via EasyPost for Order #${order.id} (${cfg.serviceCode.replaceAll("_", " ")}, ${oz} oz) and email ${order.customer_email || "buyer"}?`)) {
       return;
     }
     setBusyId(order.id);
@@ -355,9 +355,9 @@ export default function KingmakerOrdersPage() {
                   </div>
                 </div>
 
-                {/* 1-Click ShipStation Label Purchase */}
+                {/* 1-Click EasyPost 4x6 Label Purchase */}
                 <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-sky-800/60 bg-sky-950/30 p-3">
-                  <span className="text-xs font-black uppercase tracking-wide text-sky-300">ShipStation 4x6 Label</span>
+                  <span className="text-xs font-black uppercase tracking-wide text-sky-300">EasyPost 4x6 Label</span>
                   <select
                     value={lcfg.serviceCode}
                     onChange={(e) =>
@@ -397,7 +397,7 @@ export default function KingmakerOrdersPage() {
                     onClick={() => void buyShipStationLabel(order)}
                     className="rounded-xl bg-sky-300 px-4 py-2 text-xs font-black text-slate-950 disabled:opacity-50"
                   >
-                    {busyId === order.id ? "Buying Label…" : "Buy & Print ShipStation Label"}
+                    {busyId === order.id ? "Buying Label…" : "Buy & Print 4x6 Label"}
                   </button>
                   {order.label_pdf_url ? (
                     <a

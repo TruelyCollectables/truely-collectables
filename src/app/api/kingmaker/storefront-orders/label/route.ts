@@ -66,9 +66,13 @@ export async function POST(request: Request) {
       status: "active",
     });
 
-    const apiKey = process.env.SHIPSTATION_API_KEY?.trim();
-    if (!apiKey) {
-      return Response.json({ ok: false, error: "SHIPSTATION_API_KEY is not configured." }, { status: 500 });
+    const easyPostKey = process.env.EASYPOST_API_KEY?.trim();
+    const shipStationKey = process.env.SHIPSTATION_API_KEY?.trim();
+    if (!easyPostKey && !shipStationKey) {
+      return Response.json(
+        { ok: false, error: "EASYPOST_API_KEY is not configured yet. Paste your EasyPost key to activate 1-click labels." },
+        { status: 500 },
+      );
     }
 
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
@@ -102,6 +106,145 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
+
+    // Primary provider: EasyPost (supports $0.74-$0.78 USPS First Class Letters + Flats + Ground Advantage + Priority + UPS)
+    if (easyPostKey) {
+      const epAuth = `Basic ${btoa(`${easyPostKey}:`)}`;
+      const epParcel =
+        svc.packageCode === "letter"
+          ? { predefined_package: "Letter", weight: weightOz }
+          : svc.packageCode === "large_envelope_or_flat"
+            ? { predefined_package: "Flat", weight: weightOz }
+            : { length: lengthIn, width: widthIn, height: heightIn, weight: weightOz };
+
+      const createRes = await fetch("https://api.easypost.com/v2/shipments", {
+        method: "POST",
+        headers: {
+          Authorization: epAuth,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          shipment: {
+            to_address: {
+              name: addr.name || order.customer_name || "Customer",
+              street1: addr.line1,
+              ...(addr.line2 ? { street2: addr.line2 } : {}),
+              city: addr.city,
+              state: addr.state,
+              zip: addr.postal_code,
+              country: addr.country || "US",
+              phone: "7205550100",
+            },
+            from_address: {
+              name: process.env.TCOS_SHIP_FROM_NAME?.trim() || "Truely Collectables",
+              company: process.env.TCOS_SHIP_FROM_COMPANY?.trim() || "Truely Collectables",
+              street1: process.env.TCOS_SHIP_FROM_ADDRESS_LINE1?.trim() || "17606 Peyton Dr",
+              city: process.env.TCOS_SHIP_FROM_CITY?.trim() || "Parker",
+              state: process.env.TCOS_SHIP_FROM_STATE?.trim() || "CO",
+              zip: process.env.TCOS_SHIP_FROM_POSTAL_CODE?.trim() || "80134",
+              country: "US",
+              phone: process.env.TCOS_SHIP_FROM_PHONE?.trim() || "7205550100",
+            },
+            parcel: epParcel,
+            options: {
+              label_format: "PDF",
+              label_size: "4x6",
+            },
+          },
+        }),
+      });
+      const shipment = (await createRes.json().catch(() => ({}))) as Record<string, any>;
+      if (!createRes.ok || !shipment.id) {
+        const errMsg =
+          shipment?.error?.message ||
+          shipment?.message ||
+          `EasyPost shipment creation failed (HTTP ${createRes.status}).`;
+        return Response.json({ ok: false, error: errMsg, details: shipment?.error || null }, { status: 400 });
+      }
+
+      const rates = (Array.isArray(shipment.rates) ? shipment.rates : []) as Array<Record<string, any>>;
+      const wantCarrier = svc.carrierName.toUpperCase();
+      const targetService =
+        svc.packageCode === "letter" || svc.packageCode === "large_envelope_or_flat"
+          ? "first"
+          : serviceCode === "usps_ground_advantage"
+            ? "groundadvantage"
+            : serviceCode === "usps_priority_mail"
+              ? "priority"
+              : "ground";
+
+      const matchedRates = rates
+        .filter((r) => {
+          const c = String(r.carrier || "").toUpperCase();
+          const s = String(r.service || "").toLowerCase().replace(/[^a-z]/g, "");
+          return c.includes(wantCarrier) && (s === targetService || s.includes(targetService));
+        })
+        .sort((a, b) => Number(a.rate || 999) - Number(b.rate || 999));
+
+      const chosen = matchedRates[0];
+      if (!chosen?.id) {
+        const available = rates
+          .slice(0, 8)
+          .map((r) => `${r.carrier} ${r.service} ($${r.rate})`)
+          .join(", ");
+        return Response.json(
+          {
+            ok: false,
+            error: `No EasyPost rate matched ${serviceCode} (${weightOz} oz). Available: ${available || "none"}`,
+          },
+          { status: 400 },
+        );
+      }
+
+      const buyRes = await fetch(`https://api.easypost.com/v2/shipments/${encodeURIComponent(shipment.id)}/buy`, {
+        method: "POST",
+        headers: {
+          Authorization: epAuth,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ rate: { id: chosen.id } }),
+      });
+      const bought = (await buyRes.json().catch(() => ({}))) as Record<string, any>;
+      if (!buyRes.ok || !bought.postage_label?.label_url) {
+        const errMsg =
+          bought?.error?.message ||
+          bought?.message ||
+          `EasyPost label purchase failed (HTTP ${buyRes.status}).`;
+        return Response.json({ ok: false, error: errMsg, details: bought?.error || null }, { status: 400 });
+      }
+
+      const trackingNumber = String(
+        bought.tracking_code ||
+          (isLetter ? `USPS First Class Letter (${bought.id})` : bought.id || ""),
+      );
+      const labelPdfUrl = String(bought.postage_label.label_pdf_url || bought.postage_label.label_url || "");
+      const postageAmount = Number(bought.selected_rate?.rate || chosen.rate || 0);
+      const carrierLabel = String(bought.selected_rate?.carrier || svc.carrierName);
+
+      const saved = await markD1OrderShipped({
+        orderId,
+        carrier: carrierLabel,
+        trackingNumber,
+        labelPdfUrl,
+        sendEmail: true,
+      });
+
+      return Response.json({
+        ok: true,
+        provider: "easypost",
+        labelId: bought.id,
+        trackingNumber,
+        carrier: carrierLabel,
+        labelPdfUrl,
+        postageAmount,
+        emailSent: saved.emailSent,
+        order: saved.order,
+      });
+    }
+
+    const apiKey = shipStationKey!;
 
     const shipPayload = {
       shipment: {
