@@ -33,9 +33,23 @@ function parseConfiguredUrl(value: string) {
   }
 }
 
+function isCloudflareWorkersRuntime() {
+  return (
+    typeof navigator !== "undefined" &&
+    /Cloudflare-Workers/i.test(String(navigator.userAgent || ""))
+  );
+}
+
 export function getConfiguredInstaCompMacUrl() {
-  if (process.env.KINGMAKER_LOCAL_MAC_BRIDGE === "1") return parseConfiguredUrl("http://127.0.0.1:8787");
-  return parseConfiguredUrl(String(process.env.INSTACOMP_AI_LOCAL_URL || "https://instacomp.truelycollectables.com").trim());
+  const isCf = isCloudflareWorkersRuntime();
+  if (!isCf && process.env.KINGMAKER_LOCAL_MAC_BRIDGE === "1") {
+    return parseConfiguredUrl("http://127.0.0.1:8787");
+  }
+  const configured = String(process.env.INSTACOMP_AI_LOCAL_URL || "").trim();
+  if (isCf && (!configured || /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?/i.test(configured))) {
+    return "https://instacomp.truelycollectables.com";
+  }
+  return parseConfiguredUrl(configured || "https://instacomp.truelycollectables.com");
 }
 
 export function isTrustedInstaCompMacUrl(value: string | null | undefined) {
