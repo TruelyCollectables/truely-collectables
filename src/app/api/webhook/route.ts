@@ -325,11 +325,11 @@ export async function POST(req: Request) {
       );
     }
 
-    // Pure Cloudflare D1 webhook fast-path: record order & decrement D1 stock
-    // with zero Supabase calls.
+    // Pure Cloudflare D1 webhook fast-path: ALWAYS record checkout.session.completed
+    // orders & decrement D1 stock with zero Supabase dependency.
     if (event.type === "checkout.session.completed") {
       const session = event.data.object as Stripe.Checkout.Session;
-      if (session.metadata?.storage === "cloudflare_d1") {
+      try {
         const claimed = await d1ClaimWebhookEvent(event.id, event.type);
         if (!claimed) {
           return NextResponse.json({ received: true, duplicate: true, storage: "cloudflare_d1" });
@@ -362,6 +362,8 @@ export async function POST(req: Request) {
           orderId: result.orderId,
           decremented: result.decremented,
         });
+      } catch (d1Err) {
+        console.error("D1 webhook fast-path error:", d1Err);
       }
     }
 
