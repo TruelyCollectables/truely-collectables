@@ -150,10 +150,21 @@ export default function KingmakerOrdersPage() {
     }
   }
 
+  function defaultLabelConfig(order: D1Order) {
+    const isEnvelope =
+      (order.shipping_method || "").toUpperCase().includes("ENVELOPE") ||
+      (order.shipping_method || "").toLowerCase().includes("letter") ||
+      Number(order.shipping_cents || 0) <= 250;
+    return isEnvelope
+      ? { serviceCode: "usps_first_class_letter", weightOz: "1" }
+      : { serviceCode: "usps_ground_advantage", weightOz: "4" };
+  }
+
   async function buyShipStationLabel(order: D1Order) {
-    const cfg = labelInputs[order.id] || { serviceCode: "usps_ground_advantage", weightOz: "4" };
-    const oz = Math.max(1, Number(cfg.weightOz || 4));
-    if (!window.confirm(`Purchase LIVE ShipStation 4x6 PDF label for Order #${order.id} (${cfg.serviceCode.replaceAll("_", " ")}, ${oz} oz) and email tracking to ${order.customer_email || "buyer"}?`)) {
+    const cfg = labelInputs[order.id] || defaultLabelConfig(order);
+    const isLetter = cfg.serviceCode === "usps_first_class_letter" || cfg.serviceCode === "usps_first_class_flat";
+    const oz = Math.max(0.5, Number(cfg.weightOz || (isLetter ? 1 : 4)));
+    if (!window.confirm(`Purchase LIVE ShipStation 4x6 PDF label for Order #${order.id} (${cfg.serviceCode.replaceAll("_", " ")}, ${oz} oz) and email ${order.customer_email || "buyer"}?`)) {
       return;
     }
     setBusyId(order.id);
@@ -169,9 +180,7 @@ export default function KingmakerOrdersPage() {
           orderId: order.id,
           serviceCode: cfg.serviceCode,
           weightOz: oz,
-          lengthIn: 7,
-          widthIn: 5,
-          heightIn: 1,
+          ...(isLetter ? { lengthIn: 6, widthIn: 4, heightIn: 0.25 } : { lengthIn: 7, widthIn: 5, heightIn: 1 }),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -268,10 +277,7 @@ export default function KingmakerOrdersPage() {
               carrier: order.carrier || "USPS",
               tracking: order.tracking_number || "",
             };
-            const lcfg = labelInputs[order.id] || {
-              serviceCode: "usps_ground_advantage",
-              weightOz: "4",
-            };
+            const lcfg = labelInputs[order.id] || defaultLabelConfig(order);
             const isShipped = order.fulfillment_status === "shipped";
             return (
               <section
@@ -362,8 +368,9 @@ export default function KingmakerOrdersPage() {
                     }
                     className="rounded-lg border border-sky-700 bg-slate-950 px-2.5 py-1.5 text-xs font-black text-white"
                   >
-                    <option value="usps_ground_advantage">USPS Ground Advantage</option>
-                    <option value="usps_first_class_mail">USPS First Class Mail</option>
+                    <option value="usps_first_class_letter">USPS First Class Letter (~$0.78)</option>
+                    <option value="usps_first_class_flat">USPS Large Envelope / Flat (~$1.69)</option>
+                    <option value="usps_ground_advantage">USPS Ground Advantage (~$4–$6)</option>
                     <option value="usps_priority_mail">USPS Priority Mail</option>
                     <option value="ups_ground">UPS Ground</option>
                   </select>

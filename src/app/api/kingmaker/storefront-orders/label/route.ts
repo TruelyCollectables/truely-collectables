@@ -6,11 +6,52 @@ import { getD1OrderById, markD1OrderShipped } from "../../../../../lib/d1-orders
 
 export const dynamic = "force-dynamic";
 
-const CARRIER_BY_SERVICE: Record<string, { carrierId: string; carrierName: string }> = {
-  usps_ground_advantage: { carrierId: "se-6657211", carrierName: "USPS" },
-  usps_priority_mail: { carrierId: "se-6657211", carrierName: "USPS" },
-  usps_first_class_mail: { carrierId: "se-6657211", carrierName: "USPS" },
-  ups_ground: { carrierId: "se-6657212", carrierName: "UPS" },
+const SERVICE_CONFIG: Record<
+  string,
+  { carrierId: string; carrierName: string; apiServiceCode: string; packageCode?: string; defaultDims: [number, number, number] }
+> = {
+  usps_first_class_letter: {
+    carrierId: "se-6657211",
+    carrierName: "USPS",
+    apiServiceCode: "usps_first_class_mail",
+    packageCode: "letter",
+    defaultDims: [6, 4, 0.25],
+  },
+  usps_first_class_flat: {
+    carrierId: "se-6657211",
+    carrierName: "USPS",
+    apiServiceCode: "usps_first_class_mail",
+    packageCode: "large_envelope_or_flat",
+    defaultDims: [9, 6, 0.25],
+  },
+  usps_first_class_mail: {
+    carrierId: "se-6657211",
+    carrierName: "USPS",
+    apiServiceCode: "usps_first_class_mail",
+    packageCode: "letter",
+    defaultDims: [6, 4, 0.25],
+  },
+  usps_ground_advantage: {
+    carrierId: "se-6657211",
+    carrierName: "USPS",
+    apiServiceCode: "usps_ground_advantage",
+    packageCode: "package",
+    defaultDims: [7, 5, 1],
+  },
+  usps_priority_mail: {
+    carrierId: "se-6657211",
+    carrierName: "USPS",
+    apiServiceCode: "usps_priority_mail",
+    packageCode: "package",
+    defaultDims: [7, 5, 1],
+  },
+  ups_ground: {
+    carrierId: "se-6657212",
+    carrierName: "UPS",
+    apiServiceCode: "ups_ground",
+    packageCode: "package",
+    defaultDims: [8, 6, 2],
+  },
 };
 
 export async function POST(request: Request) {
@@ -32,11 +73,19 @@ export async function POST(request: Request) {
 
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const orderId = Number(body.orderId);
-    const serviceCode = String(body.serviceCode || "usps_ground_advantage").trim();
-    const weightOz = Math.max(1, Number(body.weightOz || 4));
-    const lengthIn = Math.max(1, Number(body.lengthIn || 7));
-    const widthIn = Math.max(1, Number(body.widthIn || 5));
-    const heightIn = Math.max(1, Number(body.heightIn || 1));
+    const serviceCode = String(body.serviceCode || "usps_first_class_letter").trim();
+    const svc = SERVICE_CONFIG[serviceCode] || {
+      carrierId: process.env.SHIPSTATION_CARRIER_ID?.trim() || "se-6657211",
+      carrierName: "USPS",
+      apiServiceCode: serviceCode,
+      packageCode: "package",
+      defaultDims: [7, 5, 1] as [number, number, number],
+    };
+    const isLetter = svc.packageCode === "letter" || svc.packageCode === "large_envelope_or_flat";
+    const weightOz = Math.max(0.5, Number(body.weightOz || (isLetter ? 1 : 4)));
+    const lengthIn = Math.max(0.25, Number(body.lengthIn || svc.defaultDims[0]));
+    const widthIn = Math.max(0.25, Number(body.widthIn || svc.defaultDims[1]));
+    const heightIn = Math.max(0.1, Number(body.heightIn || svc.defaultDims[2]));
 
     if (!orderId) {
       return Response.json({ ok: false, error: "Order ID is required." }, { status: 400 });
@@ -54,15 +103,10 @@ export async function POST(request: Request) {
       );
     }
 
-    const carrierInfo = CARRIER_BY_SERVICE[serviceCode] || {
-      carrierId: process.env.SHIPSTATION_CARRIER_ID?.trim() || "se-6657211",
-      carrierName: "USPS",
-    };
-
     const shipPayload = {
       shipment: {
-        carrier_id: carrierInfo.carrierId,
-        service_code: serviceCode,
+        carrier_id: svc.carrierId,
+        service_code: svc.apiServiceCode,
         ship_to: {
           name: addr.name || order.customer_name || "Customer",
           phone: "720-555-0100",
@@ -87,6 +131,7 @@ export async function POST(request: Request) {
         },
         packages: [
           {
+            ...(svc.packageCode ? { package_code: svc.packageCode } : {}),
             weight: { value: weightOz, unit: "ounce" },
             dimensions: { unit: "inch", length: lengthIn, width: widthIn, height: heightIn },
           },
@@ -106,7 +151,7 @@ export async function POST(request: Request) {
       body: JSON.stringify(shipPayload),
     });
     const ssData = (await ssRes.json().catch(() => ({}))) as Record<string, any>;
-    if (!ssRes.ok || !ssData.tracking_number) {
+    if (!ssRes.ok || (!ssData.label_id && !ssData.tracking_number)) {
       const errMsg =
         ssData?.errors?.[0]?.message ||
         ssData?.message ||
@@ -114,13 +159,15 @@ export async function POST(request: Request) {
       return Response.json({ ok: false, error: errMsg, details: ssData?.errors || null }, { status: 400 });
     }
 
-    const trackingNumber = String(ssData.tracking_number);
+    const trackingNumber = String(
+      ssData.tracking_number || (isLetter ? `USPS First Class Letter (${ssData.label_id || "Metered"})` : ssData.label_id || ""),
+    );
     const labelPdfUrl = String(ssData.label_download?.pdf || ssData.label_download?.href || "");
     const postageAmount = Number(ssData.shipment_cost?.amount || 0);
 
     const saved = await markD1OrderShipped({
       orderId,
-      carrier: carrierInfo.carrierName,
+      carrier: svc.carrierName,
       trackingNumber,
       labelPdfUrl,
       sendEmail: true,
@@ -130,7 +177,7 @@ export async function POST(request: Request) {
       ok: true,
       labelId: ssData.label_id,
       trackingNumber,
-      carrier: carrierInfo.carrierName,
+      carrier: svc.carrierName,
       labelPdfUrl,
       postageAmount,
       emailSent: saved.emailSent,
