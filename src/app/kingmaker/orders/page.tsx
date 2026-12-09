@@ -366,7 +366,8 @@ export default function KingmakerOrdersPage() {
                         [order.id]: { ...lcfg, serviceCode: e.target.value },
                       }))
                     }
-                    className="rounded-lg border border-sky-700 bg-slate-950 px-2.5 py-1.5 text-xs font-black text-white"
+                    style={{ backgroundColor: "#ffffff", color: "#000000" }}
+                    className="rounded-lg border border-sky-700 bg-white px-2.5 py-1.5 text-xs font-black text-black"
                   >
                     <option value="usps_first_class_letter">USPS First Class Letter (~$0.78)</option>
                     <option value="usps_first_class_flat">USPS Large Envelope / Flat (~$1.69)</option>
@@ -386,7 +387,8 @@ export default function KingmakerOrdersPage() {
                           [order.id]: { ...lcfg, weightOz: e.target.value },
                         }))
                       }
-                      className="w-16 rounded-lg border border-sky-700 bg-slate-950 px-2 py-1.5 text-xs font-black text-white"
+                      style={{ backgroundColor: "#ffffff", color: "#000000" }}
+                      className="w-16 rounded-lg border border-sky-700 bg-white px-2 py-1.5 text-xs font-black text-black"
                     />
                   </label>
                   <button
@@ -419,7 +421,8 @@ export default function KingmakerOrdersPage() {
                         [order.id]: { ...inp, carrier: e.target.value },
                       }))
                     }
-                    className="rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-black text-white"
+                    style={{ backgroundColor: "#ffffff", color: "#000000" }}
+                    className="rounded-xl border border-slate-700 bg-white px-3 py-2 text-xs font-black text-black"
                   >
                     <option value="USPS">USPS</option>
                     <option value="UPS">UPS</option>
@@ -435,7 +438,8 @@ export default function KingmakerOrdersPage() {
                         [order.id]: { ...inp, tracking: e.target.value },
                       }))
                     }
-                    className="min-w-[260px] flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-mono text-white"
+                    style={{ backgroundColor: "#ffffff", color: "#000000" }}
+                    className="min-w-[260px] flex-1 rounded-xl border border-slate-700 bg-white px-3 py-2 text-xs font-mono font-bold text-black placeholder:text-slate-500"
                   />
                   <button
                     type="button"
