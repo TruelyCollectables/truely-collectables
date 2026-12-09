@@ -335,23 +335,13 @@ export default function KingmakerOrdersPage() {
                   <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs font-black uppercase tracking-wide text-slate-400">Ship To Address</p>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => copyAddress(order)}
-                          className="rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1 text-xs font-black text-white hover:bg-slate-700"
-                        >
-                          Copy Address
-                        </button>
-                        <a
-                          href="https://ship.pirateship.com/ship/single"
-                          target="_blank"
-                          rel="noreferrer"
-                          className="rounded-lg bg-sky-300 px-2.5 py-1 text-xs font-black text-slate-950"
-                        >
-                          Buy Label (Pirate Ship) →
-                        </a>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyAddress(order)}
+                        className="rounded-lg border border-slate-600 bg-slate-800 px-2.5 py-1 text-xs font-black text-white hover:bg-slate-700"
+                      >
+                        Copy Address
+                      </button>
                     </div>
                     <pre className="mt-2 whitespace-pre-wrap font-sans text-sm font-bold text-slate-200">
                       {addrText || "Address not attached in session — check Stripe receipt"}
@@ -373,6 +363,7 @@ export default function KingmakerOrdersPage() {
                     className="rounded-lg border border-sky-700 bg-slate-950 px-2.5 py-1.5 text-xs font-black text-white"
                   >
                     <option value="usps_ground_advantage">USPS Ground Advantage</option>
+                    <option value="usps_first_class_mail">USPS First Class Mail</option>
                     <option value="usps_priority_mail">USPS Priority Mail</option>
                     <option value="ups_ground">UPS Ground</option>
                   </select>
