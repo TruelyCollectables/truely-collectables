@@ -1,4 +1,7 @@
-import { ensureAccountStoreMembership, getAuthenticatedAccountFromRequest } from "../../../../lib/account-auth";
+import {
+  ensureAccountStoreMembership,
+  getAuthenticatedAccountFromRequest,
+} from "../../../../lib/kingmaker-local-auth";
 import { kingmakerMacRequest } from "../../../../lib/kingmaker-mac-server";
 
 export const dynamic = "force-dynamic";

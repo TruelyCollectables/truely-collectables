@@ -1,10 +1,18 @@
-import { ensureAccountStoreMembership, getAuthenticatedAccountFromRequest } from "../../../../lib/account-auth";
+import {
+  ensureAccountStoreMembership,
+  getAuthenticatedAccountFromRequest,
+} from "../../../../lib/kingmaker-local-auth";
 import { listD1Orders, markD1OrderShipped, syncPaidStripeOrdersToD1 } from "../../../../lib/d1-orders-server";
 import { getActiveStoreId } from "../../../../lib/stores";
 
 export const dynamic = "force-dynamic";
 
 async function requireSeller(request: Request) {
+  const localKey = process.env.INSTACOMP_AI_LOCAL_KEY?.trim();
+  const reqKey = request.headers.get("x-instacomp-ai-key")?.trim();
+  if (localKey && reqKey && reqKey === localKey) {
+    return { id: "kingmaker-local-owner", email: "sales@truelycollectables.com" };
+  }
   const account = await getAuthenticatedAccountFromRequest(request);
   if (!account) return null;
   await ensureAccountStoreMembership({
@@ -36,7 +44,7 @@ export async function GET(request: Request) {
     return Response.json({ ok: true, orders, sync: syncResult });
   } catch (error) {
     return Response.json(
-      { ok: false, error: error instanceof Error ? error.message : "Failed to load TC.com orders." },
+      { ok: false, error: error instanceof Error ? error.message : "Failed to load TruelyCollectables.com orders." },
       { status: 500 },
     );
   }

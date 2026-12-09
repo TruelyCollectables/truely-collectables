@@ -68,9 +68,15 @@ export default function KingmakerOrdersPage() {
   const [error, setError] = useState("");
 
   async function authHeaders(json = false) {
-    const session = await getFreshAccountSession(5 * 60, false);
-    if (!session?.access_token) throw new Error("Kingmaker seller login is required.");
-    const h: Record<string, string> = { Authorization: `Bearer ${session.access_token}` };
+    const h: Record<string, string> = {};
+    try {
+      const session = await getFreshAccountSession(5 * 60, false);
+      if (session?.access_token) {
+        h.Authorization = `Bearer ${session.access_token}`;
+      }
+    } catch {
+      // Kingmaker admin session cookie authenticates directly without Bearer token
+    }
     if (json) h["Content-Type"] = "application/json";
     return h;
   }
@@ -83,18 +89,21 @@ export default function KingmakerOrdersPage() {
       const h = await authHeaders(false);
       const res = await fetch(`/api/kingmaker/storefront-orders?sync=${syncFromStripe ? "1" : "0"}`, {
         headers: h,
+        credentials: "include",
         cache: "no-store",
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) throw new Error(data.error || "Could not load TC.com orders.");
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `Could not load TruelyCollectables.com orders (HTTP ${res.status}).`);
+      }
       setOrders(data.orders || []);
       if (data.sync?.synced > 0) {
-        setNotice(`Synced ${data.sync.synced} paid TC.com order(s) live from Stripe into Cloudflare D1.`);
+        setNotice(`Synced ${data.sync.synced} paid TruelyCollectables.com order(s) live from Stripe into Cloudflare D1.`);
       } else if (data.sync?.error) {
         setError(`Stripe sync warning: ${data.sync.error}`);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load orders.");
+      setError(err instanceof Error ? err.message : "Failed to load TruelyCollectables.com orders.");
     } finally {
       setLoading(false);
       setSyncing(false);
@@ -120,6 +129,7 @@ export default function KingmakerOrdersPage() {
       const res = await fetch("/api/kingmaker/storefront-orders", {
         method: "POST",
         headers: h,
+        credentials: "include",
         body: JSON.stringify({
           orderId,
           carrier: entry.carrier || "USPS",
@@ -154,6 +164,7 @@ export default function KingmakerOrdersPage() {
       const res = await fetch("/api/kingmaker/storefront-orders/label", {
         method: "POST",
         headers: h,
+        credentials: "include",
         body: JSON.stringify({
           orderId: order.id,
           serviceCode: cfg.serviceCode,
@@ -243,7 +254,7 @@ export default function KingmakerOrdersPage() {
 
       {loading && orders.length === 0 ? (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center text-sm text-slate-400">
-          Loading live TC.com orders from Cloudflare D1 & Stripe…
+          Loading live TruelyCollectables.com orders from Cloudflare D1 & Stripe…
         </div>
       ) : visible.length === 0 ? (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-8 text-center text-sm text-slate-400">

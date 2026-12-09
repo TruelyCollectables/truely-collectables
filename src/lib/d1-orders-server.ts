@@ -1,5 +1,4 @@
 import "server-only";
-import Stripe from "stripe";
 import { getStorefrontD1, ensureStorefrontD1Schema } from "./storefront-d1";
 import { getActiveStoreId } from "./stores";
 
@@ -85,11 +84,28 @@ export async function syncPaidStripeOrdersToD1(storeId = getActiveStoreId()): Pr
     return { synced: 0, checked: 0, error: "STRIPE_LIVE_SECRET_KEY not configured." };
   }
   const db = await ensureD1OrdersColumns();
-  const stripe = new Stripe(stripeKey);
-  const sessions = await stripe.checkout.sessions.list({
-    limit: 25,
-    expand: ["data.line_items"],
-  });
+  const stripeRes = await fetch(
+    "https://api.stripe.com/v1/checkout/sessions?limit=25&expand[]=data.line_items",
+    {
+      method: "GET",
+      headers: {
+        Authorization: `Bearer ${stripeKey}`,
+        Accept: "application/json",
+      },
+      cache: "no-store",
+    },
+  );
+  const sessions = (await stripeRes.json().catch(() => ({}))) as {
+    data?: Array<Record<string, any>>;
+    error?: { message?: string };
+  };
+  if (!stripeRes.ok) {
+    return {
+      synced: 0,
+      checked: 0,
+      error: sessions.error?.message || `Stripe checkout sessions fetch failed (HTTP ${stripeRes.status}).`,
+    };
+  }
 
   let synced = 0;
   let checked = 0;
@@ -100,16 +116,14 @@ export async function syncPaidStripeOrdersToD1(storeId = getActiveStoreId()): Pr
 
     const existing = await db
       .prepare("SELECT id FROM d1_orders WHERE stripe_session_id = ? LIMIT 1")
-      .bind(s.id)
+      .bind(String(s.id))
       .first<{ id: number }>();
     if (existing) continue;
 
     const cd = s.customer_details;
     const rawShipping =
-      (s as unknown as { shipping_details?: { name?: string | null; address?: D1ShippingAddress | null } })
-        .shipping_details ||
-      (s as unknown as { collected_information?: { shipping_details?: { name?: string | null; address?: D1ShippingAddress | null } } })
-        .collected_information?.shipping_details ||
+      s.shipping_details ||
+      s.collected_information?.shipping_details ||
       null;
 
     const addr: D1ShippingAddress | null = rawShipping?.address
@@ -134,10 +148,10 @@ export async function syncPaidStripeOrdersToD1(storeId = getActiveStoreId()): Pr
           }
         : null;
 
-    const lineItems: D1OrderItem[] = (s.line_items?.data || []).map((li) => ({
+    const lineItems: D1OrderItem[] = (s.line_items?.data || []).map((li: Record<string, any>) => ({
       title: String(li.description || "Truely Collectables Item"),
       qty: Number(li.quantity || 1),
-      price: Number(((li.amount_total || 0) / 100 / Math.max(1, Number(li.quantity || 1))).toFixed(2)),
+      price: Number(((Number(li.amount_total || 0)) / 100 / Math.max(1, Number(li.quantity || 1))).toFixed(2)),
     }));
 
     const shippingCents = Number(s.shipping_cost?.amount_total || 0);

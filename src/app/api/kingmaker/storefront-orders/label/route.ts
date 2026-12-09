@@ -1,4 +1,7 @@
-import { ensureAccountStoreMembership, getAuthenticatedAccountFromRequest } from "../../../../../lib/account-auth";
+import {
+  ensureAccountStoreMembership,
+  getAuthenticatedAccountFromRequest,
+} from "../../../../../lib/kingmaker-local-auth";
 import { getD1OrderById, markD1OrderShipped } from "../../../../../lib/d1-orders-server";
 
 export const dynamic = "force-dynamic";
