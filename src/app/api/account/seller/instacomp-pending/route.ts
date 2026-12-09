@@ -263,21 +263,28 @@ type MacMasterProjectionPayload = {
 async function loadMacMasterListingProjection(params: {
   folder?: InstaCompListingFolder;
   pendingQueue?: InstaCompPendingQueue;
+  compact?: boolean;
 }) {
   const baseUrl = getConfiguredInstaCompMacUrl();
   const key = getConfiguredInstaCompMacKey();
-  const headers = new Headers({ "Content-Type": "application/json" });
+  const headers = new Headers({
+    "Content-Type": "application/json",
+    "Accept-Encoding": "gzip",
+  });
   if (key) headers.set("X-InstaComp-AI-Key", key);
   const options: Record<string, string> = {
-    compact: "0",
+    compact: params.compact ? "1" : "0",
   };
   if (params.folder) options.folder = params.folder;
   if (params.pendingQueue) options.pendingQueue = params.pendingQueue;
 
+  const isCf =
+    typeof navigator !== "undefined" &&
+    /Cloudflare-Workers/i.test(String(navigator.userAgent || ""));
   const localOrigin = "ht" + "tp://127.0.0.1:8796";
   const candidateUrls = [
     baseUrl ? `${baseUrl}/v1/kingmaker/accounting/commercial-inventory` : null,
-    `${localOrigin}/v1/kingmaker/accounting/commercial-inventory`,
+    !isCf ? `${localOrigin}/v1/kingmaker/accounting/commercial-inventory` : null,
   ].filter((u): u is string => Boolean(u));
 
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -762,6 +769,7 @@ export async function GET(request: Request) {
           : folder === "pending"
             ? "listings"
             : undefined,
+      compact: compactMode,
     });
     const useMacListingProjection =
       macProjection?.sourceAuthority === "mac_local_sqlite" &&

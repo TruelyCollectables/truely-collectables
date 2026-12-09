@@ -1,4 +1,4 @@
-import { ensureAccountStoreMembership, getAuthenticatedAccountFromRequest } from "../../../../lib/account-auth";
+import { ensureAccountStoreMembership, getAuthenticatedAccountFromRequest } from "../../../../lib/kingmaker-local-auth";
 import { getMacKingmakerInventoryItem, updateMacKingmakerDraft } from "../../../../lib/kingmaker-mac-scan-server";
 export const dynamic="force-dynamic";
 const rec=(v:unknown):Record<string,any>=>v&&typeof v==="object"&&!Array.isArray(v)?v as Record<string,any>:{};

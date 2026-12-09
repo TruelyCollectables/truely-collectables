@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ensureAccountStoreMembership, getAuthenticatedAccountFromRequest } from "../../../../lib/account-auth";
+import { ensureAccountStoreMembership, getAuthenticatedAccountFromRequest } from "../../../../lib/kingmaker-local-auth";
 import { kingmakerMacRequest } from "../../../../lib/kingmaker-mac-server";
 import { uploadToR2 } from "../../../../lib/r2-storage";
 
