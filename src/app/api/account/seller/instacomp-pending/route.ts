@@ -769,7 +769,7 @@ export async function GET(request: Request) {
           : folder === "pending"
             ? "listings"
             : undefined,
-      compact: compactMode,
+      compact: compactKingmaker,
     });
     const useMacListingProjection =
       macProjection?.sourceAuthority === "mac_local_sqlite" &&
