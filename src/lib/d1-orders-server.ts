@@ -36,6 +36,7 @@ export type D1OrderRecord = {
   fulfillment_status: string;
   tracking_number: string | null;
   carrier: string | null;
+  label_pdf_url: string | null;
   shipped_at: string | null;
   shipping_address: D1ShippingAddress | null;
   items: D1OrderItem[];
@@ -55,6 +56,7 @@ async function ensureD1OrdersColumns() {
   for (const [col, def] of [
     ["tracking_number", "TEXT"],
     ["carrier", "TEXT"],
+    ["label_pdf_url", "TEXT"],
     ["shipped_at", "TEXT"],
   ] as const) {
     if (!existing.has(col)) {
@@ -205,6 +207,7 @@ function hydrateRow(row: Record<string, unknown>): D1OrderRecord {
     fulfillment_status: String(row.fulfillment_status || "unfulfilled"),
     tracking_number: row.tracking_number ? String(row.tracking_number) : null,
     carrier: row.carrier ? String(row.carrier) : null,
+    label_pdf_url: row.label_pdf_url ? String(row.label_pdf_url) : null,
     shipped_at: row.shipped_at ? String(row.shipped_at) : null,
     shipping_address: addr,
     items,
@@ -222,10 +225,20 @@ export async function listD1Orders(storeId = getActiveStoreId()): Promise<D1Orde
   return (res.results || []).map(hydrateRow);
 }
 
+export async function getD1OrderById(orderId: number): Promise<D1OrderRecord | null> {
+  const db = await ensureD1OrdersColumns();
+  const row = await db
+    .prepare("SELECT * FROM d1_orders WHERE id = ? LIMIT 1")
+    .bind(orderId)
+    .first<Record<string, unknown>>();
+  return row ? hydrateRow(row) : null;
+}
+
 export async function markD1OrderShipped(params: {
   orderId: number;
   carrier: string;
   trackingNumber: string;
+  labelPdfUrl?: string | null;
   sendEmail?: boolean;
 }): Promise<{ order: D1OrderRecord; emailSent: boolean }> {
   const db = await ensureD1OrdersColumns();
@@ -236,11 +249,19 @@ export async function markD1OrderShipped(params: {
        SET fulfillment_status = 'shipped',
            carrier = ?,
            tracking_number = ?,
+           label_pdf_url = COALESCE(?, label_pdf_url),
            shipped_at = ?,
            updated_at = ?
        WHERE id = ?`,
     )
-    .bind(params.carrier.trim(), params.trackingNumber.trim(), now, now, params.orderId)
+    .bind(
+      params.carrier.trim(),
+      params.trackingNumber.trim(),
+      params.labelPdfUrl || null,
+      now,
+      now,
+      params.orderId,
+    )
     .run();
 
   const row = await db

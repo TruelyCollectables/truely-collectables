@@ -33,6 +33,7 @@ type D1Order = {
   fulfillment_status: string;
   tracking_number: string | null;
   carrier: string | null;
+  label_pdf_url?: string | null;
   shipped_at: string | null;
   shipping_address: ShippingAddress | null;
   items: OrderItem[];
@@ -61,6 +62,7 @@ export default function KingmakerOrdersPage() {
   const [syncing, setSyncing] = useState(false);
   const [tab, setTab] = useState<"ready" | "shipped" | "all">("ready");
   const [trackingInputs, setTrackingInputs] = useState<Record<number, { carrier: string; tracking: string }>>({});
+  const [labelInputs, setLabelInputs] = useState<Record<number, { serviceCode: string; weightOz: string }>>({});
   const [busyId, setBusyId] = useState<number | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -133,6 +135,45 @@ export default function KingmakerOrdersPage() {
       await loadOrders(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not mark shipped.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function buyShipStationLabel(order: D1Order) {
+    const cfg = labelInputs[order.id] || { serviceCode: "usps_ground_advantage", weightOz: "4" };
+    const oz = Math.max(1, Number(cfg.weightOz || 4));
+    if (!window.confirm(`Purchase LIVE ShipStation 4x6 PDF label for Order #${order.id} (${cfg.serviceCode.replaceAll("_", " ")}, ${oz} oz) and email tracking to ${order.customer_email || "buyer"}?`)) {
+      return;
+    }
+    setBusyId(order.id);
+    setError("");
+    setNotice("");
+    try {
+      const h = await authHeaders(true);
+      const res = await fetch("/api/kingmaker/storefront-orders/label", {
+        method: "POST",
+        headers: h,
+        body: JSON.stringify({
+          orderId: order.id,
+          serviceCode: cfg.serviceCode,
+          weightOz: oz,
+          lengthIn: 7,
+          widthIn: 5,
+          heightIn: 1,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || "ShipStation label purchase failed.");
+      setNotice(
+        `Label purchased! ${data.carrier} ${data.trackingNumber} ($${Number(data.postageAmount || 0).toFixed(2)})${data.emailSent ? " · Buyer emailed!" : ""}`,
+      );
+      if (data.labelPdfUrl) {
+        window.open(data.labelPdfUrl, "_blank", "noopener,noreferrer");
+      }
+      await loadOrders(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not buy ShipStation label.");
     } finally {
       setBusyId(null);
     }
@@ -215,6 +256,10 @@ export default function KingmakerOrdersPage() {
             const inp = trackingInputs[order.id] || {
               carrier: order.carrier || "USPS",
               tracking: order.tracking_number || "",
+            };
+            const lcfg = labelInputs[order.id] || {
+              serviceCode: "usps_ground_advantage",
+              weightOz: "4",
             };
             const isShipped = order.fulfillment_status === "shipped";
             return (
@@ -301,6 +346,58 @@ export default function KingmakerOrdersPage() {
                       {addrText || "Address not attached in session — check Stripe receipt"}
                     </pre>
                   </div>
+                </div>
+
+                {/* 1-Click ShipStation Label Purchase */}
+                <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-sky-800/60 bg-sky-950/30 p-3">
+                  <span className="text-xs font-black uppercase tracking-wide text-sky-300">ShipStation 4x6 Label</span>
+                  <select
+                    value={lcfg.serviceCode}
+                    onChange={(e) =>
+                      setLabelInputs((prev) => ({
+                        ...prev,
+                        [order.id]: { ...lcfg, serviceCode: e.target.value },
+                      }))
+                    }
+                    className="rounded-lg border border-sky-700 bg-slate-950 px-2.5 py-1.5 text-xs font-black text-white"
+                  >
+                    <option value="usps_ground_advantage">USPS Ground Advantage</option>
+                    <option value="usps_priority_mail">USPS Priority Mail</option>
+                    <option value="ups_ground">UPS Ground</option>
+                  </select>
+                  <label className="flex items-center gap-1.5 text-xs font-bold text-sky-200">
+                    Weight (oz):
+                    <input
+                      type="number"
+                      min={1}
+                      value={lcfg.weightOz}
+                      onChange={(e) =>
+                        setLabelInputs((prev) => ({
+                          ...prev,
+                          [order.id]: { ...lcfg, weightOz: e.target.value },
+                        }))
+                      }
+                      className="w-16 rounded-lg border border-sky-700 bg-slate-950 px-2 py-1.5 text-xs font-black text-white"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={busyId === order.id}
+                    onClick={() => void buyShipStationLabel(order)}
+                    className="rounded-xl bg-sky-300 px-4 py-2 text-xs font-black text-slate-950 disabled:opacity-50"
+                  >
+                    {busyId === order.id ? "Buying Label…" : "Buy & Print ShipStation Label"}
+                  </button>
+                  {order.label_pdf_url ? (
+                    <a
+                      href={order.label_pdf_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-xl bg-emerald-400 px-4 py-2 text-xs font-black text-slate-950"
+                    >
+                      Open 4x6 PDF Label →
+                    </a>
+                  ) : null}
                 </div>
 
                 {/* Tracking & Mark Shipped */}
